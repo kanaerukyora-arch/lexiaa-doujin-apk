@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
             var query by remember { mutableStateOf("") }
             var cat by remember { mutableStateOf("Semua") }
             val c = THEMES[theme]
+            val cols = maxOf(2, (LocalConfiguration.current.screenWidthDp - 18) / (if (S.on("dense")) 118 else 150))
             val bg by animateColorAsState(c.bg, tween(450), label = "bg")
             fun go(r: String) { stack = stack + r }
             fun setTheme(i: Int) { theme = i; sp.edit().putInt("theme", i).apply() }
@@ -63,10 +64,15 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.fillMaxSize().background(bg).systemBarsPadding()) {
                     Row(Modifier.padding(16.dp, 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                         Box(Modifier.size(32.dp).rotate(-6f).background(c.ac, RoundedCornerShape(11.dp)), Alignment.Center) { T("D", 17, c.on, true) }
-                        Row(Modifier.weight(1f)) { T("Doujin", 22, bold = true); T("ku", 22, c.ac, true) }
+                        Row { T("Doujin", 22, bold = true); T("ku", 22, c.ac, true) }
+                        BasicTextField(query, { query = it; if (stack.last() != "cari") go("cari") }, Modifier.weight(1f).background(c.s1, CircleShape).border(1.dp, c.line, CircleShape).padding(14.dp, 11.dp),
+                            singleLine = true, textStyle = TextStyle(c.tx, 14.sp, fontFamily = S.body), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.ac),
+                            decorationBox = { inner -> Row(verticalAlignment = Alignment.CenterVertically) { Icon("search", c.tx2, 16); Spacer(Modifier.width(8.dp))
+                                Box { if (query.isEmpty()) T("Cari judul, genre…", color = c.tx2, lines = 1); inner() } } })
                         Box(Modifier.size(42.dp).tap(.88f) { setTheme(if (theme == 0) 1 else 0) }.background(c.s1, CircleShape).border(1.dp, c.line, CircleShape), Alignment.Center) {
                             Icon(if (theme in listOf(1, 3, 7)) "moon" else "sun")
                         }
+                        Avatar(42) { go("profil") }
                     }
                     AnimatedContent(stack.last(), Modifier.weight(1f), transitionSpec = {
                         (fadeIn(tween(500)) + slideInVertically(tween(500, easing = Ease)) { 40 }) togetherWith fadeOut(tween(150))
@@ -88,7 +94,7 @@ class MainActivity : ComponentActivity() {
                                     item { Head("Paling ", "populer") }
                                     item { Strip(ALL.sortedByDescending { it.views }.take(10), true, ::open) }
                                     item { Head("Update ", "terbaru") }
-                                    grid(ALL.sortedBy { it.upd }.take(12), ::open)
+                                    grid(ALL.sortedBy { it.upd }.take(12), cols, ::open)
                                     listOf("Manga", "Manhwa", "Manhua", "Lokal").forEach { k ->
                                         item { Head("$k ", "pilihan") }
                                         item { Strip(ALL.filter { it.type == k }, false, ::open) }
@@ -103,17 +109,17 @@ class MainActivity : ComponentActivity() {
                                     item { Filters(q) { q = it } }
                                     val res = ALL.filter { (q.first.isEmpty() || q.first in it.genres) && (q.second.isEmpty() || it.done == (q.second == "Tamat")) && (cat == "Semua" || it.type == cat) && "${it.name} ${it.author} ${it.genres}".contains(query.trim(), true) }.sortedWith(when (q.third) { "Rating tertinggi" -> compareByDescending<Title> { it.rate }; "Update terbaru" -> compareBy<Title> { it.upd }; "Judul A–Z" -> compareBy<Title> { it.name }; else -> compareByDescending<Title> { it.views } })
                                     item { T("${res.size} judul ditemukan", 13, c.tx2) }
-                                    grid(res, ::open)
+                                    grid(res, cols, ::open)
                                 }
                                 route == "pustaka" -> {
                                     item { Head("Pustaka", "") }
                                     item { T("Disimpan (${marks.size})", bold = true) }
-                                    grid(marks.map { ALL[it - 1] }, ::open)
+                                    grid(marks.map { ALL[it - 1] }, cols, ::open)
                                     item { T("Riwayat (${hist.size})", bold = true) }
-                                    grid(hist.map { ALL[it - 1] }, ::open)
+                                    grid(hist.map { ALL[it - 1] }, cols, ::open)
                                 }
                                 route == "atur" -> settings(theme, ::setTheme, { hist = emptyList() }) { marks = emptyList(); hist = emptyList(); setTheme(0) }
-                                route == "profil" -> profile(marks.size, theme)
+                                route == "profil" -> profile(marks.size, hist.map { ALL[it - 1] }, ::open) { go("pustaka") }
                                 route == "tentang" -> about { stack = stack.dropLast(1) }
                                 route[0] == 'd' && id != null -> { val t = ALL[id - 1]
                                     item { Btn("Kembali", true, "back") { stack = stack.dropLast(1) } }
@@ -134,7 +140,7 @@ class MainActivity : ComponentActivity() {
                     }
                     Toast()
                     Row(Modifier.padding(10.dp).background(c.s1, RoundedCornerShape(22.dp)).border(1.dp, c.line, RoundedCornerShape(22.dp)).padding(6.dp)) {
-                        listOf(Triple("home", "Beranda", "home"), Triple("cari", "Cari", "search"), Triple("pustaka", "Pustaka", "mark"), Triple("profil", "Profil", "user"), Triple("atur", "Setelan", "set"), Triple("tentang", "Tentang", "info")).forEach { (r, label, ic) ->
+                        listOf(Triple("home", "Beranda", "home"), Triple("cari", "Cari", "search"), Triple("pustaka", "Pustaka", "mark"), Triple("profil", "Profil", "user"), Triple("atur", "Atur", "set"), Triple("tentang", "Tentang", "info")).forEach { (r, label, ic) ->
                             val on = stack.last() == r
                             val tint by animateColorAsState(if (on) c.ac else c.tx2, tween(250), label = "nav")
                             Column(Modifier.weight(1f).tap(.9f) { stack = listOf(r) }.background(if (on) c.ac.copy(.14f) else Color.Transparent, RoundedCornerShape(16.dp)).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -167,10 +173,10 @@ class MainActivity : ComponentActivity() {
     items(l.size) { Card(l[it], Modifier.width(138.dp), if (ranked) it + 1 else 0, open) }
 }
 
-fun LazyListScope.grid(l: List<Title>, open: (Title) -> Unit) = items(l.chunked(if (S.on("dense")) 3 else 2)) { row ->
+fun LazyListScope.grid(l: List<Title>, cols: Int, open: (Title) -> Unit) = items(l.chunked(cols)) { row ->
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         row.forEach { Card(it, Modifier.weight(1f), open = open) }
-        repeat((if (S.on("dense")) 3 else 2) - row.size) { Spacer(Modifier.weight(1f)) }
+        repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
     }
 }
 

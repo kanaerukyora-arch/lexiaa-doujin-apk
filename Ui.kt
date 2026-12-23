@@ -34,7 +34,7 @@ val Ease = CubicBezierEasing(.2f, .7f, .2f, 1f)
 fun hsl(h: Int, s: Float, l: Float) = Color.hsl(((h % 360 + 360) % 360).toFloat(), s, l)
 
 @Composable fun T(t: String, size: Int = 14, color: Color = LocalPal.current.tx, bold: Boolean = false, lines: Int = 99, m: Modifier = Modifier) =
-    Text(t, m, color, size.sp, fontFamily = if (size >= 18) S.head else S.body, fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Normal, maxLines = lines, overflow = TextOverflow.Ellipsis, lineHeight = (size * 1.25).sp)
+    Text(t, m, color, size.sp, fontFamily = if (size >= 18) S.head else if (bold) S.strong else S.body, fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Normal, maxLines = lines, overflow = TextOverflow.Ellipsis, lineHeight = (size * 1.25).sp)
 
 /** :active { transform: scale() } */
 @Composable fun Modifier.tap(down: Float = .94f, f: () -> Unit): Modifier {

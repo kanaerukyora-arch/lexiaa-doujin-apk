@@ -31,10 +31,11 @@ object S {
     var msg by mutableStateOf("")
     var head: FontFamily = FontFamily.Default
     var body: FontFamily = FontFamily.Default
+    var strong: FontFamily = FontFamily.Default
     fun init(p: SharedPreferences, a: AssetManager) {
         sp = p; am = a
         fun font(n: String, w: Int) = runCatching { FontFamily(Typeface(android.graphics.Typeface.Builder(a, n).setFontVariationSettings("'wght' $w").build())) }.getOrDefault(FontFamily.Default)
-        head = font("head.ttf", 800); body = font("body.ttf", 500)
+        head = font("head.ttf", 800); body = font("body.ttf", 500); strong = font("body.ttf", 800)
     }
     fun on(k: String) = v.let { sp.getBoolean(k, k == "anim" || k == "smooth" || k == "notif") }
     fun num(k: String, d: Int) = v.let { sp.getInt(k, d) }
@@ -98,59 +99,95 @@ fun LazyListScope.settings(theme: Int, setTheme: (Int) -> Unit, noHist: () -> Un
         Btn(if (sure) "Yakin? Ketuk lagi" else "Atur ulang semuanya", true) { if (sure) { S.edit { clear() }; cleared(); sure = false } else sure = true } } }
 }
 
-fun LazyListScope.profile(saved: Int, theme: Int) {
-    item {
-        val c = LocalPal.current
-        val n = S.read().size
-        val titles = S.read().map { it.substringBefore(':').toInt() }.toSet()
-        var name by remember { mutableStateOf(S.str("name", "Pembaca Baru")) }
-        var bio by remember { mutableStateOf(S.str("bio", "Suka begadang demi satu chapter lagi.")) }
-        val hue = S.num("hue", 12)
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Panel {
-                Box(Modifier.size(84.dp).background(Brush.linearGradient(listOf(hsl(hue, .8f, .58f), hsl(hue + 50, .75f, .42f))), CircleShape), Alignment.Center) { T(name.take(1).uppercase(), 36, Color.White, true) }
-                T(S.str("name", "Pembaca Baru"), 26, bold = true); T(S.str("bio", bio), 14, c.tx2)
-                T("Level ${1 + n / 5}  ·  $n chapter dibaca  ·  ${titles.size} judul dibuka  ·  $saved disimpan", 13, c.ac, true)
-            }
-            Panel { T("Lencana", 20, bold = true)
-                listOf(Triple("🌱 Langkah Pertama", "Baca 1 chapter", n >= 1), Triple("🔥 Maraton", "Baca 10 chapter", n >= 10), Triple("📚 Kolektor", "Simpan 5 judul", saved >= 5),
-                    Triple("🧭 Penjelajah", "Coba 4 kategori", titles.map { ALL[it - 1].type }.toSet().size >= 4), Triple("🎨 Penata Gaya", "Ganti tema", theme != 0), Triple("🏆 Setia", "Baca 5 judul", titles.size >= 5)).forEach {
-                    Box(Modifier.alpha(if (it.third) 1f else .4f)) { Opt(it.first, it.second) {} } } }
-            Panel { T("Ubah profil", 20, bold = true)
-                val st = TextStyle(c.tx, 14.sp)
-                val box = Modifier.fillMaxWidth().background(c.s2, RoundedCornerShape(12.dp)).padding(12.dp)
-                BasicTextField(name, { name = it.take(24) }, box, textStyle = st, cursorBrush = SolidColor(c.ac))
-                BasicTextField(bio, { bio = it.take(120) }, box, textStyle = st, cursorBrush = SolidColor(c.ac))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(12, 45, 95, 150, 190, 220, 265, 320).forEach { h ->
-                    Box(Modifier.size(30.dp).tap { S.edit { putInt("hue", h) } }.background(hsl(h, .8f, .55f), CircleShape).border(2.dp, if (h == hue) c.tx else Color.Transparent, CircleShape)) } }
-                Btn("Simpan profil") { S.edit { putString("name", name); putString("bio", bio) }; S.msg = "Profil disimpan" }
-            }
-        }
+@Composable fun Box2(m: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val c = LocalPal.current
+    Column(m.background(c.s1, RoundedCornerShape(18.dp)).border(1.dp, c.line, RoundedCornerShape(18.dp)).padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, content = content)
+}
+
+@Composable fun Stats(vararg l: Pair<Int, String>) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    l.forEachIndexed { i, x -> Box2(Modifier.weight(1f).reveal(i * 70)) { T("${x.first}", 22, bold = true); T(x.second, 12, LocalPal.current.tx2) } }
+}
+
+@Composable fun Avatar(size: Int, click: (() -> Unit)? = null) {
+    val h = S.num("hue", 12)
+    Box(Modifier.size(size.dp).then(if (click != null) Modifier.tap(.9f, click) else Modifier).clip(CircleShape).background(Brush.linearGradient(listOf(hsl(h, .75f, .56f), hsl(h + 50, .7f, .42f)))), Alignment.Center) {
+        T(S.str("name", "Pembaca Baru").trim().take(1).uppercase(), size * 2 / 5, Color.White, true)
     }
 }
 
-fun LazyListScope.about(back: () -> Unit) {
-    item { Btn("Kembali", true, "back", back) }
-    item { Head("Tentang ", "Doujinku") }
-    item { Panel {
-        Opt("Doujinku", "1.0 · Android") {}
-        val scope = rememberCoroutineScope()
-        Opt("Cek pembaruan", "Lihat apakah ada versi baru.") { Btn("Cek", true) { S.msg = "Mengecek…"; scope.launch { delay(900); S.msg = "Kamu sudah pakai versi terbaru" } } }
-        Sw("notif", "Kabari kalau ada pembaruan", "Dicek tiap kamu buka Doujinku.") } }
+fun LazyListScope.profile(saved: Int, recent: List<Title>, open: (Title) -> Unit, all: () -> Unit) {
     item {
-        val bg = remember { S.image("anime.jpg") }
-        val ph = remember { S.image("dev.jpg") }
-        Box(Modifier.fillMaxWidth().height(200.dp).reveal(120).clip(RoundedCornerShape(22.dp))) {
-            Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(.45f)))
-            Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) { T("Developer", 12, Color.White); T("EX Lexiaa", 26, Color.White, true); T("Pembuat Doujinku", 13, Color.White) }
-            Image(ph, null, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(84.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+        val c = LocalPal.current
+        Column(Modifier.fillMaxWidth().reveal().clip(RoundedCornerShape(28.dp)).background(c.s1)
+            .background(Brush.verticalGradient(listOf(c.ac.copy(.16f), Color.Transparent))).border(1.dp, c.line, RoundedCornerShape(28.dp)).padding(24.dp),
+            Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
+            Box(Modifier.border(2.dp, c.ac, CircleShape).padding(6.dp)) { Avatar(104) }
+            T(S.str("name", "Pembaca Baru"), 30, bold = true)
+            T(S.str("bio", "Suka begadang demi satu chapter lagi."), 16, c.tx2)
+            Chip("Level ${1 + S.read().size / 5}") {}
         }
     }
+    item { Stats(S.read().size to "Chapter dibaca", S.read().map { it.substringBefore(':') }.toSet().size to "Judul dibuka", saved to "Disimpan") }
+    item { Row(verticalAlignment = Alignment.Bottom) {
+        Box(Modifier.weight(1f)) { Head("Aktivitas ", "terakhir") }
+        Box(Modifier.tap(f = all)) { T("Lihat semua →", 13, LocalPal.current.ac, true) } } }
+    item { if (recent.isEmpty()) T("Belum ada aktivitas.", 13, LocalPal.current.tx2) else Strip(recent.take(8), false, open) }
+    item { Panel {
+        val c = LocalPal.current
+        var name by remember { mutableStateOf(S.str("name", "Pembaca Baru")) }
+        var bio by remember { mutableStateOf(S.str("bio", "Suka begadang demi satu chapter lagi.")) }
+        val st = TextStyle(c.tx, 14.sp, fontFamily = S.body)
+        val box = Modifier.fillMaxWidth().background(c.s2, RoundedCornerShape(12.dp)).padding(12.dp)
+        T("Ubah profil", 20, bold = true); T("Disimpan di perangkat ini saja.", 13, c.tx2)
+        T("Nama", 13, bold = true); BasicTextField(name, { name = it.take(24) }, box, textStyle = st, cursorBrush = SolidColor(c.ac))
+        T("Bio", 13, bold = true); BasicTextField(bio, { bio = it.take(120) }, box, textStyle = st, cursorBrush = SolidColor(c.ac))
+        T("Warna avatar", 13, bold = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(12, 45, 95, 150, 190, 220, 265, 320).forEach { h ->
+            Box(Modifier.size(32.dp).tap { S.edit { putInt("hue", h) } }.background(hsl(h, .8f, .55f), CircleShape).border(2.dp, if (h == S.num("hue", 12)) c.tx else Color.Transparent, CircleShape)) } }
+        Btn("Simpan profil") { S.edit { putString("name", name); putString("bio", bio) }; S.msg = "Profil disimpan" }
+    } }
+}
+
+@Composable fun Line(icon: String, h: String, p: String, end: @Composable () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+    val c = LocalPal.current
+    Box(Modifier.size(40.dp).background(c.s2, CircleShape), Alignment.Center) { Icon(icon, c.ac, 20) }
+    Spacer(Modifier.width(14.dp))
+    Box(Modifier.weight(1f)) { Opt(h, p, end) }
+}
+
+fun LazyListScope.about(back: () -> Unit) {
+    item { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Btn("", true, "back", back); T("Tentang Doujinku", 24, bold = true) } }
+    item { Panel { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        val c = LocalPal.current
+        Box(Modifier.size(70.dp).rotate(-6f).background(c.ac, RoundedCornerShape(22.dp)), Alignment.Center) { T("D", 32, c.on, true) }
+        Column { T("Doujinku", 26, bold = true); T("1.0 · Android", 14, c.tx2) } } } }
+    item { Panel {
+        val scope = rememberCoroutineScope()
+        Line("cloud", "Cek pembaruan", "Lihat apakah ada versi baru.") { Btn("Cek", true) { S.msg = "Mengecek…"; scope.launch { delay(900); S.msg = "Kamu sudah pakai versi terbaru" } } }
+        HorizontalDivider(color = LocalPal.current.line)
+        Line("bell", "Kabari kalau ada pembaruan", "Dicek tiap kamu buka Doujinku.") { val c = LocalPal.current
+            Switch(S.on("notif"), { x -> S.edit { putBoolean("notif", x) } }, colors = SwitchDefaults.colors(checkedTrackColor = c.ac, checkedThumbColor = Color.White)) } } }
+    item {
+        val c = LocalPal.current
+        val bg = remember { S.image("anime.jpg") }
+        val ph = remember { S.image("dev.jpg") }
+        Box(Modifier.fillMaxWidth().aspectRatio(4 / 3f).reveal(120).clip(RoundedCornerShape(28.dp)).border(1.dp, c.line, RoundedCornerShape(28.dp))) {
+            Image(bg, "Ilustrasi anime", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.45f to Color.Transparent, 1f to Color.Black.copy(.92f))))
+            Column(Modifier.align(Alignment.BottomStart).padding(22.dp), Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.background(c.ac, CircleShape).padding(10.dp, 3.dp)) { T("DEVELOPER", 11, c.on, true) }
+                T("EX Lexiaa", 34, Color.White, true); T("Pembuat Doujinku", 14, Color.White) }
+            Image(ph, "Foto developer", Modifier.align(Alignment.BottomEnd).padding(16.dp).size(94.dp).border(3.dp, c.ac, CircleShape).padding(3.dp).border(2.dp, Color.White, CircleShape).clip(CircleShape), contentScale = ContentScale.Crop)
+        }
+    }
+    item { Stats(ALL.size to "Judul", 4 to "Kategori", THEMES.size to "Tema") }
+    item { T("Medsos", 20, bold = true) }
     item { Panel {
         val uri = LocalUriHandler.current
-        listOf(Triple("ig", "@fathanmufadhil1", "https://instagram.com/fathanmufadhil1"), Triple("tt", "@mufadhil4", "https://www.tiktok.com/@mufadhil4")).forEach {
-            Box(Modifier.tap { uri.openUri(it.third) }) { Opt(if (it.first == "ig") "Instagram" else "TikTok", it.second) { Icon(it.first) } } } } }
+        Box(Modifier.tap(.98f) { uri.openUri("https://instagram.com/fathanmufadhil1") }) { Line("ig", "Instagram", "@fathanmufadhil1") { Icon("next", LocalPal.current.tx2) } }
+        HorizontalDivider(color = LocalPal.current.line)
+        Box(Modifier.tap(.98f) { uri.openUri("https://www.tiktok.com/@mufadhil4") }) { Line("tt", "TikTok", "@mufadhil4") { Icon("next", LocalPal.current.tx2) } } } }
+    item { T("Doujinku · dibuat oleh EX Lexiaa", 12, LocalPal.current.tx2) }
 }
 
 /** port dari pageSVG() */
