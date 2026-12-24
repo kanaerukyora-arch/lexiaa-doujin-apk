@@ -6,7 +6,9 @@ plugins {
 android {
     namespace = "id.doujinku"
     compileSdk = 34
-    defaultConfig { applicationId = "id.doujinku"; minSdk = 26; targetSdk = 34; versionCode = 3; versionName = "1.0" }
+    defaultConfig { applicationId = "id.doujinku"; minSdk = 26; targetSdk = 34; versionCode = 4; versionName = "1.1" }
+    // kunci tanda tangan TETAP (sama dengan Lexiaa) supaya SHA-1 nggak berubah tiap build, syarat login Google
+    signingConfigs { getByName("debug") { storeFile = file("lexiaa.keystore"); storePassword = "lexiaa123"; keyAlias = "lexiaa"; keyPassword = "lexiaa123" } }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
@@ -25,4 +27,7 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")          // gambar sampul & halaman
     implementation("com.squareup.okhttp3:okhttp:4.12.0")      // HTTP ke semua sumber
     implementation("org.jsoup:jsoup:1.18.1")                  // parser HTML situs
+    implementation("androidx.credentials:credentials:1.3.0")  // login Google (akun Lexiaa)
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 }

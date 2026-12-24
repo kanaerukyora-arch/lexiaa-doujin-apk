@@ -45,6 +45,10 @@ object S {
     fun str(k: String, d: String) = v.let { sp.getString(k, d)!! }
     fun read() = v.let { sp.getStringSet("read", emptySet())!! }
     fun edit(f: SharedPreferences.Editor.() -> Unit) { sp.edit().apply(f).apply(); v++ }
+    fun keys(): List<String> = sp.all.keys.toList()
+    /** Chapter yang sudah dibaca (HP + akun) dan judul yang pernah dibuka */
+    fun chapters(): Set<String> = v.let { read().map { it.substringAfter('|') }.toSet() + sp.getStringSet("readc", emptySet())!! }
+    fun titles(): Set<String> = v.let { read().map { it.substringBefore('|') }.toSet() + sp.getStringSet("titles", emptySet())!! }
     fun open(tid: String, cid: String) = edit { putStringSet("read", read() + "$tid|$cid"); putString("last$tid", cid) }
     fun image(n: String) = am.open(n).use { BitmapFactory.decodeStream(it).asImageBitmap() }
 }
@@ -104,8 +108,9 @@ fun LazyListScope.settings(theme: Int, setTheme: (Int) -> Unit, noHist: () -> Un
         Sw("gap", "Jarak antar halaman", "Beri celah di antara halaman.") } }
     item { Panel { T("Data", 20, bold = true)
         var sure by remember { mutableStateOf(false) }
-        Btn("Hapus riwayat baca", true) { S.edit { remove("read"); remove("hist2") }; noHist(); S.msg = "Riwayat dihapus" }
-        Btn(if (sure) "Yakin? Ketuk lagi" else "Atur ulang semuanya", true) { if (sure) { S.edit { clear() }; cleared(); sure = false } else sure = true } } }
+        Btn("Hapus riwayat baca", true) { S.edit { remove("read"); remove("readc"); remove("titles"); remove("hist2"); S.keys().filter { it.startsWith("last") }.forEach { remove(it) } }; Sync.clearHistory(); noHist(); S.msg = "Riwayat dihapus" }
+        if (Sync.uid != null) T("Riwayat doujin di akun Lexiaa ikut terhapus. Atur ulang cuma mengosongkan HP ini dan mengeluarkan akun.", 12, LocalPal.current.tx2)
+        Btn(if (sure) "Yakin? Ketuk lagi" else "Atur ulang semuanya", true) { if (sure) { Sync.forget(); S.edit { clear() }; cleared(); sure = false } else sure = true } } }
 }
 
 @Composable fun Box2(m: Modifier, content: @Composable ColumnScope.() -> Unit) {
@@ -120,30 +125,37 @@ fun LazyListScope.settings(theme: Int, setTheme: (Int) -> Unit, noHist: () -> Un
 @Composable fun Avatar(size: Int, click: (() -> Unit)? = null) {
     val h = S.num("hue", 12)
     Box(Modifier.size(size.dp).then(if (click != null) Modifier.tap(.9f, click) else Modifier).clip(CircleShape).background(Brush.linearGradient(listOf(hsl(h, .75f, .56f), hsl(h + 50, .7f, .42f)))), Alignment.Center) {
-        T(S.str("name", "Pembaca Baru").trim().take(1).uppercase(), size * 2 / 5, Color.White, true)
+        T(readerName().trim().take(1).uppercase(), size * 2 / 5, Color.White, true)
+        if (Sync.uid != null && Sync.photo.isNotBlank()) AsyncImage(Sync.photo, "Foto akun", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }
 
+/** Nama yang diubah sendiri, kalau belum ada pakai nama akun Google */
+fun readerName(): String = S.str("name", "").ifBlank { Sync.name.ifBlank { "Pembaca Baru" } }
+
 fun LazyListScope.profile(saved: Int, recent: List<Title>, open: (Title) -> Unit, all: () -> Unit) {
-    item {
+    val login = Sync.uid != null
+    if (login) item {
         val c = LocalPal.current
         Column(Modifier.fillMaxWidth().reveal().clip(RoundedCornerShape(28.dp)).background(c.s1)
             .background(Brush.verticalGradient(listOf(c.ac.copy(.16f), Color.Transparent))).border(1.dp, c.line, RoundedCornerShape(28.dp)).padding(24.dp),
             Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
             Box(Modifier.border(2.dp, c.ac, CircleShape).padding(6.dp)) { Avatar(104) }
-            T(S.str("name", "Pembaca Baru"), 30, bold = true)
+            T(readerName(), 30, bold = true)
             T(S.str("bio", "Suka begadang demi satu chapter lagi."), 16, c.tx2)
-            Chip("Level ${1 + S.read().size / 5}") {}
+            Chip("Level ${1 + S.chapters().size / 5}") {}
         }
     }
-    item { Stats(S.read().size to "Chapter dibaca", S.read().map { it.substringBefore('|') }.toSet().size to "Judul dibuka", saved to "Disimpan") }
+    if (login) item { AccountCard() }
+    item { Stats(S.chapters().size to "Chapter dibaca", (S.titles() + recent.map { it.id }).size to "Judul dibuka", saved to "Disimpan") }
     item { Row(verticalAlignment = Alignment.Bottom) {
         Box(Modifier.weight(1f)) { Head("Aktivitas ", "terakhir") }
         Box(Modifier.tap(f = all)) { T("Lihat semua →", 13, LocalPal.current.ac, true) } } }
     item { if (recent.isEmpty()) T("Belum ada aktivitas.", 13, LocalPal.current.tx2) else Strip(recent.take(8), false, open) }
-    item { Panel {
+    if (!login) item { LoginCard() }
+    if (login) item { Panel {
         val c = LocalPal.current
-        var name by remember { mutableStateOf(S.str("name", "Pembaca Baru")) }
+        var name by remember { mutableStateOf(readerName()) }
         var bio by remember { mutableStateOf(S.str("bio", "Suka begadang demi satu chapter lagi.")) }
         val st = TextStyle(c.tx, 14.sp, fontFamily = S.body)
         val box = Modifier.fillMaxWidth().background(c.s2, RoundedCornerShape(12.dp)).padding(12.dp)
@@ -155,6 +167,32 @@ fun LazyListScope.profile(saved: Int, recent: List<Title>, open: (Title) -> Unit
             Box(Modifier.size(32.dp).tap { S.edit { putInt("hue", h) } }.background(hsl(h, .8f, .55f), CircleShape).border(2.dp, if (h == S.num("hue", 12)) c.tx else Color.Transparent, CircleShape)) } }
         Btn("Simpan profil") { S.edit { putString("name", name); putString("bio", bio) }; S.msg = "Profil disimpan" }
     } }
+}
+
+@Composable fun LoginCard() = Panel {
+    val act = LocalContext.current as? android.app.Activity
+    val c = LocalPal.current
+    T("Akun Lexiaa", 20, bold = true)
+    T("Masuk atau daftar pakai akun Google yang sama dengan Lexiaa. Simpanan dan riwayat doujin di akunmu akan muncul di sini.", 13, c.tx2)
+    Btn(if (Sync.busy) "Tunggu sebentar…" else "Masuk / Daftar dengan Google", icon = "cloud") { act?.let { Sync.signIn(it) } }
+    if (Sync.status.isNotEmpty()) T(Sync.status, 12, c.tx2)
+}
+
+@Composable fun AccountCard() = Panel {
+    val c = LocalPal.current
+    var sure by remember { mutableStateOf(false) }
+    var force by remember { mutableStateOf(false) }
+    T("Terhubung ke Lexiaa", 20, bold = true)
+    T(Sync.email, 13, c.tx2)
+    if (Sync.status.isNotEmpty()) T(Sync.status, 12, c.tx2)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Btn("Sinkronkan", icon = "cloud") { Sync.syncNow() }
+        Btn(if (force) "Tetap keluar" else if (sure) "Yakin keluar?" else "Keluar", true) {
+            if (!sure) sure = true
+            else Sync.signOut(force) { ok -> if (!ok) { force = true; S.msg = "Ada data belum terkirim" } }
+        }
+    }
+    if (sure) T("Data bacaan di HP ini dikosongkan. Yang di akun tetap aman.", 12, c.tx2)
 }
 
 @Composable fun Line(icon: String, h: String, p: String, end: @Composable () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {

@@ -32,8 +32,12 @@ class MainActivity : ComponentActivity() {
         val sp = getSharedPreferences("dk", MODE_PRIVATE)
         S.init(sp, assets)
         Doujin.init(this)
+        Sync.init(this)
         setContent { Root(sp) }
     }
+    // ambil data terbaru tiap app dibuka, kirim sisa antrean tiap ditinggal
+    override fun onResume() { super.onResume(); Sync.syncNow() }
+    override fun onStop() { super.onStop(); Sync.syncNow() }
 }
 
 @Composable fun Root(sp: SharedPreferences) {
@@ -67,6 +71,7 @@ private fun typeOf(cat: String) = DoujinPages.TYPES.firstOrNull { it.first == ca
     val c = LocalPal.current
     var marks by remember { mutableStateOf(loadTitles("marks2")) }
     var hist by remember { mutableStateOf(loadTitles("hist2")) }
+    LaunchedEffect(Sync.rev) { marks = loadTitles("marks2"); hist = loadTitles("hist2") }
     var stack by remember { mutableStateOf(listOf("home")) }
     var query by remember { mutableStateOf("") }
     var cat by remember { mutableStateOf("Semua") }
@@ -112,13 +117,13 @@ private fun typeOf(cat: String) = DoujinPages.TYPES.firstOrNull { it.first == ca
 
     fun go(r: String) { stack = stack + r }
     fun back() { if (stack.size > 1) stack = stack.dropLast(1) }
-    fun saveHist(t: Title) { hist = (listOf(t) + hist.filter { it.id != t.id }).take(40); saveTitles("hist2", hist) }
+    fun saveHist(t: Title) { hist = (listOf(t) + hist.filter { it.id != t.id }).take(60); saveTitles("hist2", hist) }
     fun open(t: Title) { if (sel?.id != t.id) { sel = t; chs = null; detErr = ""; pages = null }; go("detail") }
     fun goChapter(i: Int) {
         val t = sel ?: return
         val l = chs ?: return
         if (i !in l.indices) return
-        cur = i; S.open(t.id, l[i].id); saveHist(t)
+        cur = i; S.open(t.id, l[i].id); saveHist(t); Sync.opened(t, l[i])
         if (stack.last() != "baca") go("baca")
     }
     fun pick(l: List<MChapter>, t: Title, w: String): Int =
@@ -366,7 +371,7 @@ private fun typeOf(cat: String) = DoujinPages.TYPES.firstOrNull { it.first == ca
                             val last = S.str("last${t.id}", "")
                             item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Btn(if (last.isNotEmpty()) "Lanjut baca" else "Mulai baca", icon = "play") { startRead(t) }
-                                Btn(if (saved) "Disimpan" else "Simpan", true, "mark") { marks = if (saved) marks.filter { it.id != t.id } else marks + t; saveTitles("marks2", marks) }
+                                Btn(if (saved) "Disimpan" else "Simpan", true, "mark") { marks = if (saved) marks.filter { it.id != t.id } else marks + t; saveTitles("marks2", marks); Sync.save(t, !saved) }
                             } }
                             if (t.syn.isNotBlank()) item { T(t.syn, 15) }
                             item { Head("Daftar ", "chapter") }
@@ -375,11 +380,11 @@ private fun typeOf(cat: String) = DoujinPages.TYPES.firstOrNull { it.first == ca
                             else if (l == null) item { Panel { T(detErr, 14); Btn("Coba lagi", true) { dRetry++ } } }
                             else {
                                 if (detErr.isNotEmpty()) item { T(detErr, 14, c.tx2) }
-                                val seen = S.read()
+                                val seen = S.chapters()
                                 items(l.size) { idx ->
                                     val i = l.size - 1 - idx
                                     val ch = l[i]
-                                    val done = "${t.id}|${ch.id}" in seen
+                                    val done = ch.id in seen
                                     Row(Modifier.fillMaxWidth().tap(.97f) { goChapter(i) }.background(c.s1, RoundedCornerShape(14.dp)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Box(Modifier.weight(1f)) { T(ch.label, color = if (done) c.tx2 else c.tx, bold = true) }
                                         if (ch.publishAt.isNotBlank()) T(ch.publishAt, 12, c.tx2, lines = 1)
