@@ -83,6 +83,18 @@ private fun typeOf(cat: String) = DoujinPages.TYPES.firstOrNull { it.first == ca
     var listErr by remember { mutableStateOf("") }
     var listKey by remember { mutableStateOf("") }
     var lRetry by remember { mutableIntStateOf(0) }
+    // daftar lengkap (Lihat semua / kategori)
+    var dTitle by remember { mutableStateOf("") }
+    var dType by remember { mutableStateOf("") }
+    var dSort by remember { mutableStateOf("update") }
+    var dPage by remember { mutableIntStateOf(1) }
+    var dList by remember { mutableStateOf<List<Title>?>(null) }
+    var dNext by remember { mutableStateOf(false) }
+    var dErr by remember { mutableStateOf("") }
+    var dKey by remember { mutableStateOf("") }
+    var dRetryN by remember { mutableIntStateOf(0) }
+    var cats by remember { mutableStateOf<Map<String, List<Title>>>(emptyMap()) }
+    var catsKey by remember { mutableStateOf("") }
     // detail + baca
     var sel by remember { mutableStateOf<Title?>(null) }
     var chs by remember { mutableStateOf<List<MChapter>?>(null) }
@@ -119,8 +131,7 @@ private fun typeOf(cat: String) = DoujinPages.TYPES.firstOrNull { it.first == ca
         if (stack.last() != "detail") go("detail")
         S.msg = "Menyiapkan bacaan…"
     }
-    fun explore(k: String) { cat = k; page = 1; go("cari") }
-    fun exploreSort(s: String) { cat = "Semua"; query = ""; flt = Flt(sort = s); page = 1; go("cari") }
+    fun listAll(title: String, type: String, sort: String) { dTitle = title; dType = type; dSort = sort; dPage = 1; dList = null; dErr = ""; go("daftar") }
     fun exploreGenre(g: String) { cat = "Semua"; query = ""; flt = Flt(genre = g); page = 1; go("cari") }
 
     BackHandler(stack.size > 1) { back() }
@@ -133,7 +144,7 @@ private fun typeOf(cat: String) = DoujinPages.TYPES.firstOrNull { it.first == ca
         try {
             val rs = withContext(Dispatchers.Default) {
                 coroutineScope {
-                    DoujinPages.SORTS.map { (_, s) ->
+                    listOf("update", "popular").map { s ->
                         async {
                             try { Result.success(DoujinPages.page("", s, 1).items.map { it.toTitle() }.take(30)) }
                             catch (e: java.util.concurrent.CancellationException) { throw e }
@@ -142,11 +153,42 @@ private fun typeOf(cat: String) = DoujinPages.TYPES.firstOrNull { it.first == ca
                     }.awaitAll()
                 }
             }
-            home = DoujinPages.SORTS.map { it.second }.zip(rs.map { it.getOrNull().orEmpty() }).toMap()
+            home = listOf("update", "popular").zip(rs.map { it.getOrNull().orEmpty() }).toMap()
             if (rs.all { it.isFailure }) homeErr = (rs.first().exceptionOrNull()?.message ?: "Semua sumber gagal dimuat").take(220)
             homeKey = k
         } catch (e: java.util.concurrent.CancellationException) { throw e }
         catch (e: Exception) { home = emptyMap(); homeErr = (e.message ?: "Gagal memuat").take(220) }
+    }
+
+    // ---- baris per kategori di beranda (dimuat berurutan supaya sumber tidak kewalahan)
+    LaunchedEffect(srcKey, hRetry) {
+        val k = srcKey + hRetry
+        if (catsKey == k) return@LaunchedEffect
+        cats = emptyMap()
+        for ((label, type) in DoujinPages.TYPES.filter { it.second.isNotEmpty() && it.second != "toon" }) {
+            try {
+                val r = withContext(Dispatchers.Default) { DoujinPages.page(type, "update", 1).items.map { it.toTitle() }.take(20) }
+                cats = cats + (label to r)
+            } catch (e: java.util.concurrent.CancellationException) { throw e }
+            catch (e: Exception) { cats = cats + (label to emptyList()) }
+        }
+        catsKey = k
+    }
+
+    // ---- daftar lengkap satu kategori / urutan
+    LaunchedEffect(route == "daftar", srcKey, dType, dSort, dPage, dRetryN) {
+        if (route != "daftar") return@LaunchedEffect
+        val k = "$srcKey|$dType|$dSort|$dPage|$dRetryN"
+        if (dKey == k) return@LaunchedEffect
+        dList = null; dErr = ""
+        try {
+            val r = withContext(Dispatchers.Default) {
+                val x = DoujinPages.page(dType, dSort, dPage)
+                x.items.map { it.toTitle() } to x.hasNext
+            }
+            dList = r.first; dNext = r.second; dKey = k
+        } catch (e: java.util.concurrent.CancellationException) { throw e }
+        catch (e: Exception) { dList = emptyList(); dNext = false; dErr = (e.message ?: "Gagal memuat").take(220) }
     }
 
     // ---- jelajah / cari
@@ -239,18 +281,48 @@ private fun typeOf(cat: String) = DoujinPages.TYPES.firstOrNull { it.first == ca
                         item { Head("Kategori", "") }
                         items(listOf("Manga" to 350, "Manhwa" to 215, "Manhua" to 28, "Lokal" to 150).chunked(2)) { row ->
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { row.forEach { (n, h) ->
-                                Box(Modifier.weight(1f).height(118.dp).reveal(70).tap { explore(n) }.clip(RoundedCornerShape(22.dp)).art(h).padding(16.dp), Alignment.BottomStart) { T(n, 20, Color.White, true) }
+                                Box(Modifier.weight(1f).height(118.dp).reveal(70).tap { listAll(n, typeOf(n), "update") }.clip(RoundedCornerShape(22.dp)).art(h).padding(16.dp), Alignment.BottomStart) { T(n, 20, Color.White, true) }
                             } }
                         }
-                        listOf(Triple("update", "Update ", "terbaru"), Triple("popular", "Paling ", "populer"), Triple("latest", "Baru ", "ditambahkan")).forEach { (k, a, em) ->
-                            item { Head(a, em) }
-                            val l = home?.get(k)
-                            item {
-                                if (home == null) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { repeat(2) { Pulse(Modifier.width(138.dp).aspectRatio(3 / 4.2f)) } }
-                                else if (l.isNullOrEmpty()) T("Belum ada judul. Cek sumber di Atur.", 13, c.tx2)
-                                else Strip(l, k == "popular") { open(it) }
+                        item { Head("Update ", "terbaru") }
+                        val up = home?.get("update")
+                        if (up == null) items(2) { Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { repeat(cols) { Pulse(Modifier.weight(1f).aspectRatio(3 / 4.2f)) } } }
+                        else if (up.isEmpty()) item { T("Belum ada judul. Cek sumber di Atur.", 13, c.tx2) }
+                        else {
+                            grid(up.take(cols * 4), cols) { open(it) }
+                            item { Box(Modifier.tap(.95f) { listAll("Update terbaru", "", "update") }) { T("Lihat semua →", 13, c.ac, true) } }
+                        }
+                        item { Head("Paling ", "populer") }
+                        val pop = home?.get("popular")
+                        item {
+                            if (home == null) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { repeat(2) { Pulse(Modifier.width(138.dp).aspectRatio(3 / 4.2f)) } }
+                            else if (pop.isNullOrEmpty()) T("Belum ada judul populer.", 13, c.tx2)
+                            else Strip(pop, true) { open(it) }
+                        }
+                        if (!pop.isNullOrEmpty()) item { Box(Modifier.tap(.95f) { listAll("Paling populer", "", "popular") }) { T("Lihat semua →", 13, c.ac, true) } }
+                        DoujinPages.TYPES.filter { it.second.isNotEmpty() && it.second != "toon" }.forEach { (label, type) ->
+                            val l = cats[label]
+                            if (l == null || l.isNotEmpty()) {
+                                item { Head("$label ", "pilihan") }
+                                item {
+                                    if (l == null) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { repeat(2) { Pulse(Modifier.width(138.dp).aspectRatio(3 / 4.2f)) } }
+                                    else Strip(l, false) { open(it) }
+                                }
+                                if (l != null) item { Box(Modifier.tap(.95f) { listAll(label, type, "update") }) { T("Lihat semua $label →", 13, c.ac, true) } }
                             }
-                            if (!l.isNullOrEmpty()) item { Box(Modifier.tap(.95f) { exploreSort(k) }) { T("Lihat semua →", 13, c.ac, true) } }
+                        }
+                    }
+                    "daftar" -> {
+                        item { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Btn("", true, "back") { back() }; T(dTitle, 24, bold = true) } }
+                        val res = dList
+                        if (res == null) items(3) { Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { repeat(cols) { Pulse(Modifier.weight(1f).aspectRatio(3 / 4.2f)) } } }
+                        else {
+                            if (res.isEmpty()) item { Panel { T(if (dErr.isNotEmpty()) dErr else "Belum ada judul di kategori ini.", 14); if (dErr.isNotEmpty()) Btn("Coba lagi", true) { dRetryN++ } } }
+                            else item { T("${res.size} judul${if (dNext) "+" else ""}  ·  halaman $dPage", 13, c.tx2) }
+                            grid(res, cols) { open(it) }
+                            item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (dPage > 1) Btn("Sebelumnya", true, "back") { dPage-- }
+                                if (dNext) Btn("Berikutnya", icon = "next") { dPage++ } } }
                         }
                     }
                     "cari" -> {
