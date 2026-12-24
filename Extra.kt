@@ -22,6 +22,9 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
+import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
 import kotlinx.coroutines.*
 
 object S {
@@ -37,12 +40,12 @@ object S {
         fun font(n: String, w: Int) = runCatching { FontFamily(Typeface(android.graphics.Typeface.Builder(a, n).setFontVariationSettings("'wght' $w").build())) }.getOrDefault(FontFamily.Default)
         head = font("head.ttf", 800); body = font("body.ttf", 500); strong = font("body.ttf", 800)
     }
-    fun on(k: String) = v.let { sp.getBoolean(k, k == "anim" || k == "smooth" || k == "notif") }
+    fun on(k: String) = v.let { sp.getBoolean(k, k == "anim" || k == "smooth" || k == "notif" || k.startsWith("src_")) }
     fun num(k: String, d: Int) = v.let { sp.getInt(k, d) }
     fun str(k: String, d: String) = v.let { sp.getString(k, d)!! }
     fun read() = v.let { sp.getStringSet("read", emptySet())!! }
     fun edit(f: SharedPreferences.Editor.() -> Unit) { sp.edit().apply(f).apply(); v++ }
-    fun open(id: Int, ch: Int) = edit { putStringSet("read", read() + "$id:$ch"); putInt("last$id", ch) }
+    fun open(tid: String, cid: String) = edit { putStringSet("read", read() + "$tid|$cid"); putString("last$tid", cid) }
     fun image(n: String) = am.open(n).use { BitmapFactory.decodeStream(it).asImageBitmap() }
 }
 
@@ -69,12 +72,16 @@ object S {
     }
 }
 
-@Composable fun Filters(q: Triple<String, String, String>, f: (Triple<String, String, String>) -> Unit) {
-    val g = listOf("Semua genre", "Aksi", "Romantis", "Komedi", "Fantasi", "Slice of Life", "Misteri", "Drama", "Petualangan", "Sekolah", "Horor", "Kultivasi", "Isekai")
+data class Flt(val genre: String = "", val src: String = "", val sort: String = "update")
+
+@Composable fun Filters(q: Flt, f: (Flt) -> Unit) {
+    val g = listOf("Semua genre", "Romance", "Comedy", "Drama", "Fantasy", "Action", "Adventure", "School Life", "Slice of Life", "Supernatural", "Harem", "Ecchi", "Mature")
+    val srcs = DoujinPages.SOURCES
+    val allSrc = "Semua sumber"
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Pick(q.first.ifEmpty { g[0] }, g) { f(q.copy(first = if (it == g[0]) "" else it)) } }
-        item { Pick(q.second.ifEmpty { "Semua status" }, listOf("Semua status", "Berjalan", "Tamat")) { f(q.copy(second = if (it == "Semua status") "" else it)) } }
-        item { Pick(q.third, listOf("Terpopuler", "Rating tertinggi", "Update terbaru", "Judul A–Z")) { f(q.copy(third = it)) } }
+        item { Pick(q.genre.ifEmpty { g[0] }, g) { f(q.copy(genre = if (it == g[0]) "" else it)) } }
+        item { Pick(srcs.firstOrNull { it.first == q.src }?.second ?: allSrc, listOf(allSrc) + srcs.map { it.second }) { n -> f(q.copy(src = srcs.firstOrNull { it.second == n }?.first ?: "")) } }
+        item { Pick(DoujinPages.SORTS.firstOrNull { it.second == q.sort }?.first ?: "Update", DoujinPages.SORTS.map { it.first }) { n -> f(q.copy(sort = DoujinPages.SORTS.firstOrNull { it.first == n }?.second ?: "update")) } }
     }
 }
 
@@ -89,13 +96,15 @@ fun LazyListScope.settings(theme: Int, setTheme: (Int) -> Unit, noHist: () -> Un
         Sw("anim", "Animasi", "Muncul halus saat digulir.")
         Sw("smooth", "Gulir halus", "Perpindahan posisi layar yang lembut.")
         Sw("dense", "Sampul lebih kecil", "Tampilkan lebih banyak judul per baris.") } }
+    item { Panel { T("Sumber", 20, bold = true); T("Matikan sumber yang lagi bermasalah.", 13, LocalPal.current.tx2)
+        DoujinPages.SOURCES.forEach { (k, n) -> Sw("src_$k", n, "Ikut dimuat di Beranda dan Jelajah.") } } }
     item { Panel { T("Membaca", 20, bold = true)
         Opt("Mode baca", "Gulir atau per halaman.") { Pick(S.str("mode", "Gulir"), listOf("Gulir", "Halaman")) { S.edit { putString("mode", it) } } }
         Opt("Lebar halaman", "Ukuran di layar lebar.") { Pick(S.str("width", "Sedang"), listOf("Sempit", "Sedang", "Lebar")) { S.edit { putString("width", it) } } }
         Sw("gap", "Jarak antar halaman", "Beri celah di antara halaman.") } }
     item { Panel { T("Data", 20, bold = true)
         var sure by remember { mutableStateOf(false) }
-        Btn("Hapus riwayat baca", true) { S.edit { remove("read"); remove("hist") }; noHist(); S.msg = "Riwayat dihapus" }
+        Btn("Hapus riwayat baca", true) { S.edit { remove("read"); remove("hist2") }; noHist(); S.msg = "Riwayat dihapus" }
         Btn(if (sure) "Yakin? Ketuk lagi" else "Atur ulang semuanya", true) { if (sure) { S.edit { clear() }; cleared(); sure = false } else sure = true } } }
 }
 
@@ -127,7 +136,7 @@ fun LazyListScope.profile(saved: Int, recent: List<Title>, open: (Title) -> Unit
             Chip("Level ${1 + S.read().size / 5}") {}
         }
     }
-    item { Stats(S.read().size to "Chapter dibaca", S.read().map { it.substringBefore(':') }.toSet().size to "Judul dibuka", saved to "Disimpan") }
+    item { Stats(S.read().size to "Chapter dibaca", S.read().map { it.substringBefore('|') }.toSet().size to "Judul dibuka", saved to "Disimpan") }
     item { Row(verticalAlignment = Alignment.Bottom) {
         Box(Modifier.weight(1f)) { Head("Aktivitas ", "terakhir") }
         Box(Modifier.tap(f = all)) { T("Lihat semua →", 13, LocalPal.current.ac, true) } } }
@@ -180,7 +189,7 @@ fun LazyListScope.about(back: () -> Unit) {
             Image(ph, "Foto developer", Modifier.align(Alignment.BottomEnd).padding(16.dp).size(94.dp).border(3.dp, c.ac, CircleShape).padding(3.dp).border(2.dp, Color.White, CircleShape).clip(CircleShape), contentScale = ContentScale.Crop)
         }
     }
-    item { Stats(ALL.size to "Judul", 4 to "Kategori", THEMES.size to "Tema") }
+    item { Stats(DoujinPages.SOURCES.size to "Sumber", (DoujinPages.TYPES.size - 1) to "Kategori", THEMES.size to "Tema") }
     item { T("Medsos", 20, bold = true) }
     item { Panel {
         val uri = LocalUriHandler.current
@@ -190,72 +199,56 @@ fun LazyListScope.about(back: () -> Unit) {
     item { T("Doujinku · dibuat oleh EX Lexiaa", 12, LocalPal.current.tx2) }
 }
 
-/** port dari pageSVG() */
-@Composable fun Page(t: Title, ch: Int, p: Int) = Canvas(Modifier.fillMaxWidth().aspectRatio(2 / 3f).background(Color(0xFFFDFCF8))) {
-    var a = t.id * 1000 + ch * 31 + p * 7
-    fun f(): Float {
-        a += 0x6D2B79F5
-        var x = (a xor (a ushr 15)) * (1 or a)
-        x = (x + (x xor (x ushr 7)) * (61 or x)) xor x
-        return ((x xor (x ushr 14)).toUInt().toDouble() / 4294967296.0).toFloat()
-    }
-    val k = size.width / 800f
-    val ink = Color(0xFF111111)
-    val hs = List(3 + (f() * 2).toInt()) { .7f + f() }
-    var y = 26f
-    hs.forEach { hh ->
-        val rh = (1148f - (hs.size - 1) * 16) * hh / hs.sum()
-        val cols = if (f() > .45f) 2 else 1
-        val split = .35f + f() * .3f
-        var x = 26f
-        repeat(cols) { col ->
-            val w = if (cols == 1) 748f else 732f * if (col == 1) 1 - split else split
-            val hue = (t.h + f() * 80 - 40 + 360).toInt()
-            val light = (82 + f() * 12) / 100
-            fun box(fill: Color, o: Offset, s: Size, oval: Boolean = false) {
-                if (oval) { drawOval(fill, o * k, s * k); drawOval(ink, o * k, s * k, style = Stroke(4 * k)) }
-                else { drawRect(fill, o * k, s * k); drawRect(ink, o * k, s * k, style = Stroke(5 * k)) }
-            }
-            box(hsl(hue, .35f, light), Offset(x, y), Size(w, rh))
-            val cx = x + w * (.3f + f() * .4f); val cy = y + rh * (.55f + f() * .2f); val r = minOf(w, rh) * (.16f + f() * .12f)
-            box(hsl(hue, .45f, .55f), Offset(cx - r * .55f, cy - r * 1.45f), Size(r * 1.1f, r * 1.1f), true)
-            val body = Path().apply { moveTo((cx - r) * k, (y + rh - 3) * k); quadraticTo(cx * k, (cy - r * .5f) * k, (cx + r) * k, (y + rh - 3) * k); close() }
-            drawPath(body, hsl(hue, .5f, .38f)); drawPath(body, ink, style = Stroke(4 * k))
-            if (f() > .3f) {
-                val bx = x + w * if (f() > .5f) .72f else .28f; val by = y + rh * .22f
-                val bw = minOf(w * .22f, 90f); val bh = minOf(rh * .14f, 44f)
-                box(Color.White, Offset(bx - bw, by - bh), Size(bw * 2, bh * 2), true)
-                drawLine(ink, Offset(bx - bw * .5f, by - 4) * k, Offset(bx + bw * .5f, by - 4) * k, 4 * k)
-                drawLine(ink, Offset(bx - bw * .35f, by + 10) * k, Offset(bx + bw * .35f, by + 10) * k, 4 * k)
-            }
-            x += w + 16
-        }
-        y += rh + 16
+@Composable fun imgReq(url: String, ref: String): ImageRequest {
+    val ctx = LocalContext.current
+    return remember(url, ref) {
+        ImageRequest.Builder(ctx).data(url).addHeader("Referer", ref).addHeader("User-Agent", Doujin.UA).crossfade(true).build()
     }
 }
 
-fun LazyListScope.reader(t: Title, ch: Int, back: () -> Unit, to: (Int) -> Unit) {
-    item { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+@Composable fun Img(url: String?, ref: String, m: Modifier, scale: ContentScale = ContentScale.Crop) {
+    if (url.isNullOrBlank()) return
+    AsyncImage(model = imgReq(url, ref), contentDescription = null, modifier = m, contentScale = scale)
+}
+
+@Composable fun PageImg(url: String, ref: String, n: Int, total: Int) {
+    val c = LocalPal.current
+    SubcomposeAsyncImage(
+        model = imgReq(url, ref), contentDescription = null, modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth,
+        loading = { Box(Modifier.fillMaxWidth().height(420.dp).background(c.s1), Alignment.Center) { T("$n / $total", 13, c.tx2) } },
+        error = { Box(Modifier.fillMaxWidth().height(160.dp).background(c.s1), Alignment.Center) { T("Halaman $n gagal dimuat", 13, c.tx2) } }
+    )
+}
+
+fun LazyListScope.reader(t: Title, chs: List<MChapter>, idx: Int, pages: List<String>?, err: String, retry: () -> Unit, back: () -> Unit, to: (Int) -> Unit) {
+    val ref = Doujin.refererOfId(t.id)
+    item { Row(Modifier.padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Btn("", true, "back", back); Box(Modifier.weight(1f)) { T(t.name, 16, bold = true, lines = 1) }
-        Pick("Ch. $ch", (1..t.ch).map { "Ch. $it" }) { to(it.drop(4).toInt()) } } }
-    item {
-        var p by remember { mutableIntStateOf(1) }
+        val labels = chs.map { it.label }
+        Pick(chs.getOrNull(idx)?.label ?: "Chapter", labels) { n -> labels.indexOf(n).takeIf { it >= 0 }?.let(to) } } }
+    if (pages == null && err.isEmpty()) item { Box(Modifier.fillMaxWidth().height(320.dp).reveal(), Alignment.Center) { T("Memuat halaman…", 14, LocalPal.current.tx2) } }
+    else if (pages == null) item { Panel { T(err, 14); Btn("Coba lagi", true, null, retry) } }
+    else {
         val max = when (S.str("width", "Sedang")) { "Sempit" -> 520; "Lebar" -> 1100; else -> 760 }
-        Box(Modifier.fillMaxWidth(), Alignment.Center) {
-            Column(Modifier.widthIn(max = max.dp), Arrangement.spacedBy(if (S.on("gap")) 14.dp else 0.dp)) {
-                if (S.str("mode", "Gulir") == "Gulir") (1..8).forEach { Page(t, ch, it) }
-                else {
-                    Box(Modifier.pointerInput(ch) { detectTapGestures { o ->
-                        if (o.x > size.width / 2) { if (p < 8) p++ else if (ch < t.ch) to(ch + 1) else S.msg = "Ini chapter terbaru" }
-                        else { if (p > 1) p-- else if (ch > 1) to(ch - 1) } } }) { Page(t, ch, p) }
-                    T("$p / 8", bold = true)
+        if (S.str("mode", "Gulir") == "Gulir") {
+            items(pages.size) { i -> Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { Box(Modifier.widthIn(max = max.dp)) { PageImg(pages[i], ref, i + 1, pages.size) } } }
+        } else {
+            item {
+                var p by remember(idx) { mutableIntStateOf(1) }
+                Box(Modifier.fillMaxWidth(), Alignment.TopCenter) {
+                    Column(Modifier.widthIn(max = max.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.pointerInput(idx, pages.size) { detectTapGestures { o ->
+                            if (o.x > size.width / 2) { if (p < pages.size) p++ else if (idx < chs.lastIndex) to(idx + 1) else S.msg = "Ini chapter terbaru" }
+                            else { if (p > 1) p-- else if (idx > 0) to(idx - 1) } } }) { PageImg(pages[p - 1], ref, p, pages.size) }
+                        T("$p / ${pages.size}", bold = true, m = Modifier.padding(top = 10.dp))
+                    }
                 }
             }
         }
     }
-    item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (ch > 1) Btn("Sebelumnya", true, "back") { to(ch - 1) }
-        if (ch < t.ch) Btn("Berikutnya", icon = "next") { to(ch + 1) } } }
+    item { Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (idx > 0) Btn("Sebelumnya", true, "back") { to(idx - 1) }
+        if (idx < chs.lastIndex) Btn("Berikutnya", icon = "next") { to(idx + 1) } } }
 }
 
 @Composable fun Scroller(content: @Composable (LazyListState) -> Unit) {

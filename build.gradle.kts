@@ -21,4 +21,8 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.09.02"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.9.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("io.coil-kt:coil-compose:2.7.0")          // gambar sampul & halaman
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")      // HTTP ke semua sumber
+    implementation("org.jsoup:jsoup:1.18.1")                  // parser HTML situs
 }

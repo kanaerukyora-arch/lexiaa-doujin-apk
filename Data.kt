@@ -1,31 +1,27 @@
 package id.doujinku
 
-val RAW = listOf(
-listOf("Hanabi di Ujung Musim","Manga","Romantis,Drama,Sekolah","Aoi Minase","Dua sahabat masa kecil bertemu lagi di festival kembang api terakhir sebelum kota mereka ditenggelamkan waduk."),
-listOf("Kucing Penjaga Kuil","Manga","Komedi,Fantasi,Slice of Life","Ren Tsukishiro","Seekor kucing gendut ternyata dewa penjaga kuil tua, dan ia sangat malas bekerja."),
-listOf("Catatan Klub Astronomi","Manga","Sekolah,Slice of Life,Romantis","Haru Kiyose","Klub yang hampir bubar, satu teleskop rusak, dan janji melihat komet bersama."),
-listOf("Pedang Tanpa Nama","Manga","Aksi,Petualangan,Drama","Shin Kurogane","Seorang ronin mencari pandai besi yang menempa pedang tanpa ukiran nama."),
-listOf("Surat untuk Hari Hujan","Manga","Drama,Misteri,Romantis","Yui Amano","Setiap hujan turun, sepucuk surat tanpa pengirim muncul di loker Sora."),
-listOf("Kafe Tengah Malam","Manga","Slice of Life,Misteri,Komedi","Kei Narumi","Kafe yang hanya buka pukul 00.00 dan pelanggannya tak selalu manusia."),
-listOf("Menara Tujuh Lantai","Manhwa","Aksi,Fantasi,Petualangan","Han Seo-jun","Setiap lantai menara mengabulkan satu permintaan, dan mengambil satu kenangan."),
-listOf("Pemburu Peringkat Terakhir","Manhwa","Aksi,Fantasi,Isekai","Kang Do-yun","Pemburu paling lemah mendapat sistem aneh yang hanya aktif saat ia kalah."),
-listOf("Sekretaris Sang Naga","Manhwa","Romantis,Komedi,Fantasi","Yoon Ha-rin","Bos barunya tampan, dingin, dan diam-diam seekor naga berusia seribu tahun."),
-listOf("Kembalinya Koki Legendaris","Manhwa","Drama,Slice of Life,Komedi","Baek Min-ho","Koki bintang tiga terbangun sebagai pegawai magang di warung kecil."),
-listOf("Tetangga Lantai 13","Manhwa","Horor,Misteri,Drama","Lim Chae-won","Gedung itu hanya punya dua belas lantai. Lalu siapa yang mengetuk dari atas?"),
-listOf("Level Ulang","Manhwa","Aksi,Isekai,Petualangan","Seo Ji-han","Kembali ke level satu dengan semua ingatan dari akhir dunia."),
-listOf("Kaisar Pedang Awan","Manhua","Kultivasi,Aksi,Fantasi","Lin Yuchen","Murid buangan sekte menemukan teknik pedang yang ditulis di atas awan."),
-listOf("Tabib Lembah Giok","Manhua","Kultivasi,Drama,Romantis","Su Wanqing","Tabib muda menyembuhkan siapa saja, termasuk musuh kekaisaran."),
-listOf("Sembilan Langit Abadi","Manhua","Kultivasi,Petualangan,Aksi","Zhao Tianming","Sembilan langit, sembilan ujian, dan satu pemuda yang menolak takdir."),
-listOf("Putri Paviliun Bulan","Manhua","Romantis,Drama,Misteri","Bai Ruoxi","Putri yang dikurung di paviliun ternyata penulis strategi perang kerajaan."),
-listOf("Jalan Sang Alkemis","Manhua","Fantasi,Kultivasi,Komedi","Gu Changfeng","Pil buatannya selalu meledak, dan anehnya itulah yang membuatnya terkenal."),
-listOf("Naga di Bawah Gunung","Manhua","Fantasi,Aksi,Misteri","Mo Qingshan","Desa kecil menjaga rahasia: gunung mereka adalah naga yang tertidur."),
-listOf("Warung Kopi Semesta","Lokal","Slice of Life,Komedi,Fantasi","Dimas Arya","Warung kopi pinggir jalan yang jadi tempat singgah makhluk dari berbagai dunia."),
-listOf("Anak Kos Dimensi Lain","Lokal","Komedi,Isekai,Slice of Life","Nadia Putri","Pintu kamar kos nomor 7 kadang terbuka ke dunia lain, tapi sewanya tetap naik."),
-listOf("Jagoan Kampung Sebelah","Lokal","Aksi,Komedi,Drama","Bayu Pradana","Turnamen silat antar-RT menjelang tujuh belasan berubah jadi urusan serius."),
-listOf("Legenda Keris Senja","Lokal","Aksi,Fantasi,Petualangan","Raka Wicaksana","Keris pusaka memilih pewarisnya: seorang mahasiswa yang takut benda tajam."),
-listOf("Ojol Antar Galaksi","Lokal","Komedi,Petualangan,Fantasi","Sinta Maharani","Pesanan masuk dari titik jemput yang tidak ada di peta bumi."),
-listOf("Sekolah Hantu Nusantara","Lokal","Horor,Sekolah,Komedi","Gilang Ramadhan","Murid baru itu satu-satunya manusia di kelas, dan ia belum sadar.")
-)
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Satu judul bacaan dari salah satu sumber. id = id Doujin (mis. "dj:dg~slug"). */
+class Title(val id: String, val name: String, val cover: String?, val syn: String = "", val genres: List<String> = emptyList(), val status: String = "", val rate: Double? = null) {
+    val src: String = Doujin.srcLabel(id)
+    val h: Int = ((id.hashCode().toLong() and 0x7fffffffL) % 360L).toInt()
+    val slot: Int = ((id.hashCode().toLong() and 0x7fffffffL) % 6L).toInt()
+    fun manga() = Manga(id = id, title = name, cover = cover, desc = syn, tags = genres, status = status)
+}
+
+fun Manga.toTitle() = Title(id, title, cover, desc, tags, status, Doujin.rating(this))
+
+fun saveTitles(key: String, l: List<Title>) = S.edit {
+    putString(key, JSONArray().apply { l.forEach { put(JSONObject().put("i", it.id).put("n", it.name).put("c", it.cover ?: "")) } }.toString())
+}
+
+fun loadTitles(key: String): List<Title> = runCatching {
+    val a = JSONArray(S.str(key, "[]"))
+    (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { o -> Title(o.optString("i"), o.optString("n"), o.optString("c").ifBlank { null }) } }
+}.getOrDefault(emptyList())
+
 val ICON = mapOf(
 "home" to "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
 "search" to "M11 19a8 8 0 1 1 0-16 8 8 0 0 1 0 16zM21 21l-4.3-4.3",

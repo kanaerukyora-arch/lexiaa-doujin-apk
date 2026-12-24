@@ -91,3 +91,10 @@ fun Modifier.art(h: Int, dot: Float = 9f) = drawBehind {
         T(label, 13, if (on) c.on else c.tx2, true)
     }
 }
+
+/** Placeholder berdenyut saat data lagi dimuat. */
+@Composable fun Pulse(m: Modifier) {
+    val c = LocalPal.current
+    val a by rememberInfiniteTransition(label = "pulse").animateFloat(.35f, .85f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
+    Box(m.background(c.s2.copy(alpha = a), RoundedCornerShape(16.dp)))
+}
