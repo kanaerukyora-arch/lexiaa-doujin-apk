@@ -1,5 +1,6 @@
 package id.doujinku
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.*
@@ -40,14 +41,16 @@ fun hsl(h: Int, s: Float, l: Float) = Color.hsl(((h % 360 + 360) % 360).toFloat(
 @Composable fun Modifier.tap(down: Float = .94f, f: () -> Unit): Modifier {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val s by animateFloatAsState(if (pressed) down else 1f, tween(200), label = "tap")
-    return scale(s).clickable(src, LocalIndication.current, onClick = f)
+    val s = animateFloatAsState(if (pressed) down else 1f, tween(200), label = "tap")
+    return graphicsLayer { scaleX = s.value; scaleY = s.value }.clickable(src, LocalIndication.current, onClick = f)
 }
 
 /** .rv reveal */
 @Composable fun Modifier.reveal(wait: Int = 0): Modifier {
-    val a = remember { Animatable(if (S.on("anim")) 0f else 1f) }
-    LaunchedEffect(Unit) { delay(wait.toLong()); a.animateTo(1f, tween(650, easing = Ease)) }
+    // cukup muncul sekali: item yang digulir balik nggak dianimasikan ulang
+    var shown by rememberSaveable { mutableStateOf(false) }
+    val a = remember { Animatable(if (shown || !S.on("anim")) 1f else 0f) }
+    LaunchedEffect(Unit) { if (a.value < 1f) { delay(wait.coerceAtMost(120).toLong()); shown = true; a.animateTo(1f, tween(320, easing = Ease)) } }
     return graphicsLayer { alpha = a.value; translationY = (1 - a.value) * 28.dp.toPx(); scaleX = .97f + .03f * a.value; scaleY = scaleX }
 }
 
@@ -60,20 +63,29 @@ fun hsl(h: Int, s: Float, l: Float) = Color.hsl(((h % 360 + 360) % 360).toFloat(
     }
 }
 
-/** halftone + radial glow + gradient, sama dengan .cv / .slide */
-fun Modifier.art(h: Int, dot: Float = 9f) = drawBehind {
-    drawRect(Brush.linearGradient(listOf(hsl(h + 30, .65f, .28f), hsl(h - 30, .6f, .12f))))
-    fun glow(c: Color, at: Offset) = drawRect(Brush.radialGradient(listOf(c, Color.Transparent), at, size.maxDimension * .6f))
-    glow(hsl(h, .85f, .64f), Offset(size.width * .28f, size.height * .18f))
-    glow(hsl(h + 70, .8f, .5f), Offset(size.width * .85f, size.height * .9f))
+/** halftone + radial glow + gradient, sama dengan .cv / .slide. Kuas & titik dibuat sekali per ukuran, bukan tiap frame. */
+fun Modifier.art(h: Int, dot: Float = 9f) = drawWithCache {
+    val base = Brush.linearGradient(listOf(hsl(h + 30, .65f, .28f), hsl(h - 30, .6f, .12f)))
+    fun glow(c: Color, at: Offset) = Brush.radialGradient(listOf(c, Color.Transparent), at, size.maxDimension.coerceAtLeast(1f) * .6f)
+    val g1 = glow(hsl(h, .85f, .64f), Offset(size.width * .28f, size.height * .18f))
+    val g2 = glow(hsl(h + 70, .8f, .5f), Offset(size.width * .85f, size.height * .9f))
+    val shade = Brush.verticalGradient(.45f to Color.Transparent, 1f to Color.Black.copy(.72f))
     val step = dot.dp.toPx()
+    val rows = ArrayList<Pair<Color, List<Offset>>>()
     var y = step / 2
     while (y < size.height * .65f) {
+        val pts = ArrayList<Offset>()
         var x = step / 2
-        while (x < size.width) { drawCircle(Color.White.copy(.2f * (1 - y / size.height)), 1.3.dp.toPx(), Offset(x, y)); x += step }
+        while (x < size.width) { pts.add(Offset(x, y)); x += step }
+        rows.add(Color.White.copy(.2f * (1 - y / size.height)) to pts)
         y += step
     }
-    drawRect(Brush.verticalGradient(.45f to Color.Transparent, 1f to Color.Black.copy(.72f)))
+    val d = 2.6.dp.toPx()
+    onDrawBehind {
+        drawRect(base); drawRect(g1); drawRect(g2)
+        rows.forEach { (c, pts) -> drawPoints(pts, PointMode.Points, c, d, StrokeCap.Round) }
+        drawRect(shade)
+    }
 }
 
 @Composable fun Btn(label: String, ghost: Boolean = false, icon: String? = null, f: () -> Unit) {

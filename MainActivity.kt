@@ -267,7 +267,7 @@ private fun typeOf(cat: String) = DoujinPages.TYPES.firstOrNull { it.first == ca
             Avatar(42) { go("profil") }
         }
         AnimatedContent(route to extra, Modifier.weight(1f), transitionSpec = {
-            (fadeIn(tween(500)) + slideInVertically(tween(500, easing = Ease)) { 40 }) togetherWith fadeOut(tween(150))
+            (fadeIn(tween(220)) + slideInVertically(tween(220, easing = Ease)) { 24 }) togetherWith fadeOut(tween(90))
         }, label = "view") { view ->
             val r = view.first
             Scroller { ls -> LazyColumn(Modifier.fillMaxSize(), ls, contentPadding = PaddingValues(16.dp, 14.dp), verticalArrangement = Arrangement.spacedBy(if (r == "baca" && !S.on("gap")) 0.dp else 14.dp)) {
@@ -416,7 +416,7 @@ private fun typeOf(cat: String) = DoujinPages.TYPES.firstOrNull { it.first == ca
 
 @Composable fun Head(a: String, em: String) = Row(Modifier.padding(top = 20.dp).reveal()) { T(a, 22, bold = true); T(em, 22, LocalPal.current.ac, true) }
 
-@Composable fun Cover(t: Title, rank: Int = 0) = Box(Modifier.fillMaxWidth().aspectRatio(3 / 4.2f).clip(RoundedCornerShape(16.dp)).art(t.h)) {
+@Composable fun Cover(t: Title, rank: Int = 0) = Box(Modifier.fillMaxWidth().aspectRatio(3 / 4.2f).clip(RoundedCornerShape(16.dp)).then(if (t.cover == null) Modifier.art(t.h) else Modifier.background(hsl(t.h, .4f, .18f)))) {
     if (t.cover != null) Img(t.cover, Doujin.refererOfId(t.id), Modifier.fillMaxSize())
     else {
         T(t.name.take(1), 100, Color.White.copy(.2f), true, m = Modifier.align(Alignment.TopEnd).rotate(8f))

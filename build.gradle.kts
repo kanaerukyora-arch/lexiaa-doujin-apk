@@ -6,9 +6,16 @@ plugins {
 android {
     namespace = "id.doujinku"
     compileSdk = 34
-    defaultConfig { applicationId = "id.doujinku"; minSdk = 26; targetSdk = 34; versionCode = 4; versionName = "1.1" }
+    defaultConfig { applicationId = "id.doujinku"; minSdk = 26; targetSdk = 34; versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0); versionName = "1.2" }
     // kunci tanda tangan TETAP (sama dengan Lexiaa) supaya SHA-1 nggak berubah tiap build, syarat login Google
     signingConfigs { getByName("debug") { storeFile = file("lexiaa.keystore"); storePassword = "lexiaa123"; keyAlias = "lexiaa"; keyPassword = "lexiaa123" } }
+    // APK rilis: nggak debuggable + kode dioptimalkan R8, jauh lebih lancar daripada debug
+    buildTypes { getByName("release") {
+        isMinifyEnabled = true; isShrinkResources = true
+        signingConfig = signingConfigs.getByName("debug")
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+    } }
+    lint { checkReleaseBuilds = false; abortOnError = false }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }

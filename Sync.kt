@@ -117,6 +117,7 @@ object Sync {
                 acc.edit().clear().commit()
                 S.edit {
                     remove("marks2"); remove("hist2"); remove("read"); remove("readc"); remove("titles")
+                    remove("name"); remove("bio"); remove("photo"); remove("hue"); remove("profAt")
                     S.keys().filter { it.startsWith("last") }.forEach { remove(it) }
                 }
                 readUser(); status = ""; rev++
@@ -183,6 +184,7 @@ object Sync {
                 d
             }
             if (uid != u) return@withLock false // keburu keluar / atur ulang
+            syncProfile(u)
             // aksi yang masuk selagi mengirim tetap di antrean, dan tetap terlihat di layar
             val now = ops()
             val rest = JSONArray()
@@ -200,6 +202,28 @@ object Sync {
         } finally {
             busy = false
         }
+    }
+
+    /** Nama, bio, warna, dan foto profil: dokumen sendiri (dk_profile), yang paling baru menang */
+    private suspend fun syncProfile(u: String) {
+        val cloud = withContext(Dispatchers.IO) { fetch(u, "dk_profile") }.let { if (it.isEmpty()) null else JSONObject(it) }
+        var at = S.long("profAt")
+        if (cloud != null && cloud.optLong("at") > at) {
+            S.edit {
+                putString("name", cloud.optString("name")); putString("bio", cloud.optString("bio"))
+                putString("photo", cloud.optString("photo")); putInt("hue", cloud.optInt("hue", 12))
+                putLong("profAt", cloud.optLong("at"))
+            }
+            return
+        }
+        // profil yang dibuat sebelum ada fitur ini ikut dikirim sekali
+        if (at == 0L && cloud == null && (S.str("name", "") + S.str("bio", "")).isNotEmpty()) {
+            at = System.currentTimeMillis(); S.edit { putLong("profAt", at) }
+        }
+        if (at == 0L || at == cloud?.optLong("at")) return
+        val o = JSONObject().put("name", S.str("name", "")).put("bio", S.str("bio", "")).put("photo", S.str("photo", ""))
+            .put("hue", S.num("hue", 12)).put("at", at)
+        withContext(Dispatchers.IO) { put(u, "dk_profile", o.toString()) }
     }
 
     /** Isi empat dokumen manga di akun */

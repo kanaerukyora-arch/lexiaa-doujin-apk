@@ -1,5 +1,10 @@
 package id.doujinku
 
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.SharedPreferences
 import android.content.res.AssetManager
 import android.graphics.BitmapFactory
@@ -43,6 +48,7 @@ object S {
     fun on(k: String) = v.let { sp.getBoolean(k, k == "anim" || k == "smooth" || k == "notif" || k.startsWith("src_")) }
     fun num(k: String, d: Int) = v.let { sp.getInt(k, d) }
     fun str(k: String, d: String) = v.let { sp.getString(k, d)!! }
+    fun long(k: String) = v.let { sp.getLong(k, 0L) }
     fun read() = v.let { sp.getStringSet("read", emptySet())!! }
     fun edit(f: SharedPreferences.Editor.() -> Unit) { sp.edit().apply(f).apply(); v++ }
     fun keys(): List<String> = sp.all.keys.toList()
@@ -126,7 +132,12 @@ fun LazyListScope.settings(theme: Int, setTheme: (Int) -> Unit, noHist: () -> Un
     val h = S.num("hue", 12)
     Box(Modifier.size(size.dp).then(if (click != null) Modifier.tap(.9f, click) else Modifier).clip(CircleShape).background(Brush.linearGradient(listOf(hsl(h, .75f, .56f), hsl(h + 50, .7f, .42f)))), Alignment.Center) {
         T(readerName().trim().take(1).uppercase(), size * 2 / 5, Color.White, true)
-        if (Sync.uid != null && Sync.photo.isNotBlank()) AsyncImage(Sync.photo, "Foto akun", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        val mine = S.str("photo", "")
+        val pic = remember(mine) { decodePhoto(mine) }
+        if (Sync.uid != null) {
+            if (pic != null) Image(pic, "Foto profil", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else if (Sync.photo.isNotBlank()) AsyncImage(Sync.photo, "Foto akun", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
     }
 }
 
@@ -143,7 +154,9 @@ fun LazyListScope.profile(saved: Int, recent: List<Title>, open: (Title) -> Unit
             Box(Modifier.border(2.dp, c.ac, CircleShape).padding(6.dp)) { Avatar(104) }
             T(readerName(), 30, bold = true)
             T(S.str("bio", "Suka begadang demi satu chapter lagi."), 16, c.tx2)
-            Chip("Level ${1 + S.chapters().size / 5}") {}
+            val read = S.chapters().size
+            Chip("Level ${1 + read / 5}") {}
+            T("${5 - read % 5} chapter lagi ke level ${2 + read / 5}", 12, c.tx2)
         }
     }
     if (login) item { AccountCard() }
@@ -155,18 +168,57 @@ fun LazyListScope.profile(saved: Int, recent: List<Title>, open: (Title) -> Unit
     if (!login) item { LoginCard() }
     if (login) item { Panel {
         val c = LocalPal.current
-        var name by remember { mutableStateOf(readerName()) }
-        var bio by remember { mutableStateOf(S.str("bio", "Suka begadang demi satu chapter lagi.")) }
+        var name by remember(S.str("name", "")) { mutableStateOf(readerName()) }
+        var bio by remember(S.str("bio", "")) { mutableStateOf(S.str("bio", "Suka begadang demi satu chapter lagi.")) }
         val st = TextStyle(c.tx, 14.sp, fontFamily = S.body)
         val box = Modifier.fillMaxWidth().background(c.s2, RoundedCornerShape(12.dp)).padding(12.dp)
-        T("Ubah profil", 20, bold = true); T("Disimpan di perangkat ini saja.", 13, c.tx2)
+        T("Ubah profil", 20, bold = true); T("Ikut tersimpan di akunmu.", 13, c.tx2)
+        PhotoPicker()
         T("Nama", 13, bold = true); BasicTextField(name, { name = it.take(24) }, box, textStyle = st, cursorBrush = SolidColor(c.ac))
         T("Bio", 13, bold = true); BasicTextField(bio, { bio = it.take(120) }, box, textStyle = st, cursorBrush = SolidColor(c.ac))
         T("Warna avatar", 13, bold = true)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(12, 45, 95, 150, 190, 220, 265, 320).forEach { h ->
-            Box(Modifier.size(32.dp).tap { S.edit { putInt("hue", h) } }.background(hsl(h, .8f, .55f), CircleShape).border(2.dp, if (h == S.num("hue", 12)) c.tx else Color.Transparent, CircleShape)) } }
-        Btn("Simpan profil") { S.edit { putString("name", name); putString("bio", bio) }; S.msg = "Profil disimpan" }
+            Box(Modifier.size(32.dp).tap { saveProfile { putInt("hue", h) } }.background(hsl(h, .8f, .55f), CircleShape).border(2.dp, if (h == S.num("hue", 12)) c.tx else Color.Transparent, CircleShape)) } }
+        Btn("Simpan profil") { saveProfile { putString("name", name); putString("bio", bio) }; S.msg = "Profil disimpan" }
     } }
+}
+
+/** Simpan perubahan profil, tandai waktunya, lalu kirim ke akun */
+fun saveProfile(f: SharedPreferences.Editor.() -> Unit) {
+    S.edit { f(); putLong("profAt", System.currentTimeMillis()) }
+    Sync.syncNow()
+}
+
+private fun decodePhoto(b64: String) = if (b64.isEmpty()) null else runCatching {
+    val b = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+    BitmapFactory.decodeByteArray(b, 0, b.size).asImageBitmap()
+}.getOrNull()
+
+/** Pilih foto dari galeri: dipotong persegi, dikecilkan 256px, disimpan sebagai teks */
+@Composable fun PhotoPicker() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            val out = withContext(Dispatchers.IO) {
+                runCatching {
+                    val req = ImageRequest.Builder(ctx).data(uri).size(512).scale(coil.size.Scale.FILL).allowHardware(false).build()
+                    val src = (coil.Coil.imageLoader(ctx).execute(req).drawable as BitmapDrawable).bitmap
+                    val side = minOf(src.width, src.height)
+                    val square = Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
+                    val bytes = java.io.ByteArrayOutputStream()
+                    Bitmap.createScaledBitmap(square, 256, 256, true).compress(Bitmap.CompressFormat.JPEG, 82, bytes)
+                    android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP)
+                }.getOrNull()
+            }
+            if (out == null) S.msg = "Foto nggak bisa dibaca"
+            else { saveProfile { putString("photo", out) }; S.msg = "Foto profil diganti" }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Btn("Ganti foto") { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        if (S.str("photo", "").isNotEmpty()) Btn("Hapus foto", true) { saveProfile { putString("photo", "") } }
+    }
 }
 
 @Composable fun LoginCard() = Panel {
@@ -249,13 +301,34 @@ fun LazyListScope.about(back: () -> Unit) {
     AsyncImage(model = imgReq(url, ref), contentDescription = null, modifier = m, contentScale = scale)
 }
 
-@Composable fun PageImg(url: String, ref: String, n: Int, total: Int) {
+/** Perbandingan lebar/tinggi halaman yang sudah pernah dimuat, biar nggak loncat pas digulir balik */
+private val ratios = HashMap<String, Float>()
+
+private fun pageReq(ctx: android.content.Context, url: String, ref: String) =
+    ImageRequest.Builder(ctx).data(url).addHeader("Referer", ref).addHeader("User-Agent", Doujin.UA)
+        .size(coil.size.Size(ctx.resources.displayMetrics.widthPixels, coil.size.Dimension.Undefined)).build()
+
+@Composable fun PageImg(url: String, ref: String, n: Int, total: Int, next: List<String> = emptyList()) {
     val c = LocalPal.current
-    SubcomposeAsyncImage(
-        model = imgReq(url, ref), contentDescription = null, modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth,
-        loading = { Box(Modifier.fillMaxWidth().height(420.dp).background(c.s1), Alignment.Center) { T("$n / $total", 13, c.tx2) } },
-        error = { Box(Modifier.fillMaxWidth().height(160.dp).background(c.s1), Alignment.Center) { T("Halaman $n gagal dimuat", 13, c.tx2) } }
-    )
+    val ctx = LocalContext.current
+    var state by remember(url) { mutableIntStateOf(0) } // 0 memuat, 1 jadi, 2 gagal
+    val ratio = ratios[url]
+    LaunchedEffect(url) { next.forEach { coil.Coil.imageLoader(ctx).enqueue(pageReq(ctx, it, ref)) } }
+    val box = if (ratio != null) Modifier.fillMaxWidth().aspectRatio(ratio)
+        else Modifier.fillMaxWidth().heightIn(min = if (state == 1) 0.dp else 420.dp)
+    Box(box, Alignment.Center) {
+        if (state != 1) T(if (state == 2) "Halaman $n gagal dimuat" else "$n / $total", 13, c.tx2)
+        AsyncImage(
+            model = remember(url, ref) { pageReq(ctx, url, ref) }, contentDescription = null,
+            modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth,
+            onSuccess = { r ->
+                val d = r.result.drawable
+                if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) ratios[url] = d.intrinsicWidth.toFloat() / d.intrinsicHeight
+                state = 1
+            },
+            onError = { state = 2 }
+        )
+    }
 }
 
 fun LazyListScope.reader(t: Title, chs: List<MChapter>, idx: Int, pages: List<String>?, err: String, retry: () -> Unit, back: () -> Unit, to: (Int) -> Unit) {
@@ -269,7 +342,7 @@ fun LazyListScope.reader(t: Title, chs: List<MChapter>, idx: Int, pages: List<St
     else {
         val max = when (S.str("width", "Sedang")) { "Sempit" -> 520; "Lebar" -> 1100; else -> 760 }
         if (S.str("mode", "Gulir") == "Gulir") {
-            items(pages.size) { i -> Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { Box(Modifier.widthIn(max = max.dp)) { PageImg(pages[i], ref, i + 1, pages.size) } } }
+            items(pages.size) { i -> Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { Box(Modifier.widthIn(max = max.dp)) { PageImg(pages[i], ref, i + 1, pages.size, pages.drop(i + 1).take(2)) } } }
         } else {
             item {
                 var p by remember(idx) { mutableIntStateOf(1) }
@@ -277,7 +350,7 @@ fun LazyListScope.reader(t: Title, chs: List<MChapter>, idx: Int, pages: List<St
                     Column(Modifier.widthIn(max = max.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.pointerInput(idx, pages.size) { detectTapGestures { o ->
                             if (o.x > size.width / 2) { if (p < pages.size) p++ else if (idx < chs.lastIndex) to(idx + 1) else S.msg = "Ini chapter terbaru" }
-                            else { if (p > 1) p-- else if (idx > 0) to(idx - 1) } } }) { PageImg(pages[p - 1], ref, p, pages.size) }
+                            else { if (p > 1) p-- else if (idx > 0) to(idx - 1) } } }) { PageImg(pages[p - 1], ref, p, pages.size, pages.drop(p).take(2)) }
                         T("$p / ${pages.size}", bold = true, m = Modifier.padding(top = 10.dp))
                     }
                 }
@@ -293,15 +366,16 @@ fun LazyListScope.reader(t: Title, chs: List<MChapter>, idx: Int, pages: List<St
     val ls = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val c = LocalPal.current
-    val progress by remember { derivedStateOf {
+    val progress = remember(ls) { derivedStateOf {
         val i = ls.layoutInfo
         val last = i.visibleItemsInfo.lastOrNull()
         if (last == null || !ls.canScrollBackward) 0f else if (!ls.canScrollForward) 1f else (last.index + 1f) / i.totalItemsCount
     } }
+    val showUp by remember(ls) { derivedStateOf { ls.firstVisibleItemIndex > 1 } }
     Box(Modifier.fillMaxSize()) {
         content(ls)
-        Box(Modifier.fillMaxWidth(progress).height(3.dp).background(c.ac))
-        if (ls.firstVisibleItemIndex > 1) Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).size(42.dp).tap(.88f) {
+        Box(Modifier.fillMaxWidth().height(3.dp).drawBehind { drawRect(c.ac, size = Size(size.width * progress.value, size.height)) })
+        if (showUp) Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).size(42.dp).tap(.88f) {
             scope.launch { if (S.on("smooth")) ls.animateScrollToItem(0) else ls.scrollToItem(0) } }.background(c.ac, CircleShape), Alignment.Center) { Icon("up", c.on) }
     }
 }
