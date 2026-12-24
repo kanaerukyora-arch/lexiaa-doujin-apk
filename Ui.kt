@@ -1,6 +1,5 @@
 package id.doujinku
 
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.*
@@ -47,10 +46,8 @@ fun hsl(h: Int, s: Float, l: Float) = Color.hsl(((h % 360 + 360) % 360).toFloat(
 
 /** .rv reveal */
 @Composable fun Modifier.reveal(wait: Int = 0): Modifier {
-    // cukup muncul sekali: item yang digulir balik nggak dianimasikan ulang
-    var shown by rememberSaveable { mutableStateOf(false) }
-    val a = remember { Animatable(if (shown || !S.on("anim")) 1f else 0f) }
-    LaunchedEffect(Unit) { if (a.value < 1f) { delay(wait.coerceAtMost(120).toLong()); shown = true; a.animateTo(1f, tween(320, easing = Ease)) } }
+    val a = remember { Animatable(if (S.anim()) 0f else 1f) }
+    LaunchedEffect(Unit) { delay(wait.toLong()); a.animateTo(1f, tween(650, easing = Ease)) }
     return graphicsLayer { alpha = a.value; translationY = (1 - a.value) * 28.dp.toPx(); scaleX = .97f + .03f * a.value; scaleY = scaleX }
 }
 
@@ -107,6 +104,7 @@ fun Modifier.art(h: Int, dot: Float = 9f) = drawWithCache {
 /** Placeholder berdenyut saat data lagi dimuat. */
 @Composable fun Pulse(m: Modifier) {
     val c = LocalPal.current
+    if (S.perf() == 0) { Box(m.background(c.s2, RoundedCornerShape(16.dp))); return }
     val a by rememberInfiniteTransition(label = "pulse").animateFloat(.35f, .85f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
     Box(m.background(c.s2.copy(alpha = a), RoundedCornerShape(16.dp)))
 }

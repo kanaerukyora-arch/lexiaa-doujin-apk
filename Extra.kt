@@ -48,6 +48,9 @@ object S {
     fun on(k: String) = v.let { sp.getBoolean(k, k == "anim" || k == "smooth" || k == "notif" || k.startsWith("src_")) }
     fun num(k: String, d: Int) = v.let { sp.getInt(k, d) }
     fun str(k: String, d: String) = v.let { sp.getString(k, d)!! }
+    /** 0 rendah, 1 sedang (bawaan), 2 ultra */
+    fun perf() = num("perf", 1).coerceIn(0, 2)
+    fun anim() = perf() > 0 && on("anim")
     fun long(k: String) = v.let { sp.getLong(k, 0L) }
     fun read() = v.let { sp.getStringSet("read", emptySet())!! }
     fun edit(f: SharedPreferences.Editor.() -> Unit) { sp.edit().apply(f).apply(); v++ }
@@ -102,8 +105,9 @@ fun LazyListScope.settings(theme: Int, setTheme: (Int) -> Unit, noHist: () -> Un
             Column(Modifier.weight(1f).tap { setTheme(i) }.background(p.bg, RoundedCornerShape(16.dp)).border(2.dp, if (i == theme) p.ac else p.line, RoundedCornerShape(16.dp)).padding(12.dp)) {
                 Box(Modifier.size(36.dp, 8.dp).background(p.ac, CircleShape)); T(p.name, 14, p.tx, true)
             } } } } } }
+    item { PerfPanel() }
     item { Panel { T("Tampilan", 20, bold = true)
-        Sw("anim", "Animasi", "Muncul halus saat digulir.")
+        Sw("anim", "Animasi", "Muncul halus saat digulir. Selalu mati di performa Rendah.")
         Sw("smooth", "Gulir halus", "Perpindahan posisi layar yang lembut.")
         Sw("dense", "Sampul lebih kecil", "Tampilkan lebih banyak judul per baris.") } }
     item { Panel { T("Sumber", 20, bold = true); T("Matikan sumber yang lagi bermasalah.", 13, LocalPal.current.tx2)
@@ -117,6 +121,40 @@ fun LazyListScope.settings(theme: Int, setTheme: (Int) -> Unit, noHist: () -> Un
         Btn("Hapus riwayat baca", true) { S.edit { remove("read"); remove("readc"); remove("titles"); remove("hist2"); S.keys().filter { it.startsWith("last") }.forEach { remove(it) } }; Sync.clearHistory(); noHist(); S.msg = "Riwayat dihapus" }
         if (Sync.uid != null) T("Riwayat doujin di akun Lexiaa ikut terhapus. Atur ulang cuma mengosongkan HP ini dan mengeluarkan akun.", 12, LocalPal.current.tx2)
         Btn(if (sure) "Yakin? Ketuk lagi" else "Atur ulang semuanya", true) { if (sure) { Sync.forget(); S.edit { clear() }; cleared(); sure = false } else sure = true } } }
+}
+
+private class Level(val name: String, val tag: String, val info: List<Pair<String, String>>)
+
+private val LEVELS = listOf(
+    Level("Rendah", "Hemat", listOf("Animasi" to "Mati", "Sampul & sorotan" to "Diam", "Halaman diambil duluan" to "Tidak ada", "Layar" to "Bawaan HP")),
+    Level("Sedang", "Seimbang", listOf("Animasi" to "Penuh", "Sampul & sorotan" to "Bergerak", "Halaman diambil duluan" to "2 halaman", "Layar" to "Bawaan HP")),
+    Level("Ultra", "Maksimal", listOf("Animasi" to "Penuh", "Sampul & sorotan" to "Bergerak", "Halaman diambil duluan" to "4 halaman", "Layar" to "Refresh rate tertinggi")))
+
+@Composable fun PerfPanel() = Panel {
+    val c = LocalPal.current
+    val sel = S.perf()
+    T("Performa", 20, bold = true)
+    T("Sesuaikan dengan kemampuan HP kamu.", 13, c.tx2)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LEVELS.forEachIndexed { i, l ->
+            val on = i == sel
+            Column(Modifier.weight(1f).tap { S.edit { putInt("perf", i) }; S.msg = "Performa ${l.name}" }
+                .background(if (on) c.ac.copy(.14f) else c.s2, RoundedCornerShape(16.dp))
+                .border(2.dp, if (on) c.ac else c.line, RoundedCornerShape(16.dp)).padding(vertical = 14.dp),
+                Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+                Row(Modifier.height(22.dp), Arrangement.spacedBy(4.dp), Alignment.Bottom) {
+                    repeat(3) { b -> Box(Modifier.size(6.dp, (8 + b * 7).dp).background(if (b <= i) (if (on) c.ac else c.tx2) else c.line, CircleShape)) }
+                }
+                T(l.name, 14, if (on) c.ac else c.tx, true)
+                T(l.tag, 11, c.tx2)
+            }
+        }
+    }
+    Column(Modifier.fillMaxWidth().background(c.s2, RoundedCornerShape(14.dp)).padding(14.dp), Arrangement.spacedBy(8.dp)) {
+        LEVELS[sel].info.forEach { (k, v) ->
+            Row { Box(Modifier.weight(1f)) { T(k, 12, c.tx2) }; T(v, 12, bold = true) }
+        }
+    }
 }
 
 @Composable fun Box2(m: Modifier, content: @Composable ColumnScope.() -> Unit) {
@@ -291,8 +329,9 @@ fun LazyListScope.about(back: () -> Unit) {
 
 @Composable fun imgReq(url: String, ref: String): ImageRequest {
     val ctx = LocalContext.current
-    return remember(url, ref) {
-        ImageRequest.Builder(ctx).data(url).addHeader("Referer", ref).addHeader("User-Agent", Doujin.UA).crossfade(true).build()
+    val fade = S.perf() > 0
+    return remember(url, ref, fade) {
+        ImageRequest.Builder(ctx).data(url).addHeader("Referer", ref).addHeader("User-Agent", Doujin.UA).crossfade(fade).allowRgb565(!fade).build()
     }
 }
 
@@ -306,7 +345,8 @@ private val ratios = HashMap<String, Float>()
 
 private fun pageReq(ctx: android.content.Context, url: String, ref: String) =
     ImageRequest.Builder(ctx).data(url).addHeader("Referer", ref).addHeader("User-Agent", Doujin.UA)
-        .size(coil.size.Size(ctx.resources.displayMetrics.widthPixels, coil.size.Dimension.Undefined)).build()
+        .size(coil.size.Size(ctx.resources.displayMetrics.widthPixels, coil.size.Dimension.Undefined))
+        .allowRgb565(S.perf() == 0).build()
 
 @Composable fun PageImg(url: String, ref: String, n: Int, total: Int, next: List<String> = emptyList()) {
     val c = LocalPal.current
@@ -341,8 +381,9 @@ fun LazyListScope.reader(t: Title, chs: List<MChapter>, idx: Int, pages: List<St
     else if (pages == null) item { Panel { T(err, 14); Btn("Coba lagi", true, null, retry) } }
     else {
         val max = when (S.str("width", "Sedang")) { "Sempit" -> 520; "Lebar" -> 1100; else -> 760 }
+        val ahead = intArrayOf(0, 2, 4)[S.perf()] // halaman yang diambil duluan
         if (S.str("mode", "Gulir") == "Gulir") {
-            items(pages.size) { i -> Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { Box(Modifier.widthIn(max = max.dp)) { PageImg(pages[i], ref, i + 1, pages.size, pages.drop(i + 1).take(2)) } } }
+            items(pages.size) { i -> Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { Box(Modifier.widthIn(max = max.dp)) { PageImg(pages[i], ref, i + 1, pages.size, pages.drop(i + 1).take(ahead)) } } }
         } else {
             item {
                 var p by remember(idx) { mutableIntStateOf(1) }
@@ -350,7 +391,7 @@ fun LazyListScope.reader(t: Title, chs: List<MChapter>, idx: Int, pages: List<St
                     Column(Modifier.widthIn(max = max.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.pointerInput(idx, pages.size) { detectTapGestures { o ->
                             if (o.x > size.width / 2) { if (p < pages.size) p++ else if (idx < chs.lastIndex) to(idx + 1) else S.msg = "Ini chapter terbaru" }
-                            else { if (p > 1) p-- else if (idx > 0) to(idx - 1) } } }) { PageImg(pages[p - 1], ref, p, pages.size, pages.drop(p).take(2)) }
+                            else { if (p > 1) p-- else if (idx > 0) to(idx - 1) } } }) { PageImg(pages[p - 1], ref, p, pages.size, pages.drop(p).take(ahead)) }
                         T("$p / ${pages.size}", bold = true, m = Modifier.padding(top = 10.dp))
                     }
                 }

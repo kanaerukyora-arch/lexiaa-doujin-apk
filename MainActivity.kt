@@ -46,10 +46,21 @@ class MainActivity : ComponentActivity() {
     val c = THEMES[theme]
     val bg by animateColorAsState(c.bg, tween(450), label = "bg")
     fun setTheme(i: Int) { theme = i; sp.edit().putInt("theme", i).apply() }
+    val act = LocalContext.current as? android.app.Activity
+    val perf = S.perf()
+    LaunchedEffect(perf) { act?.let { fastScreen(it, perf == 2) } }
     CompositionLocalProvider(LocalPal provides c) {
         if (!adult) Gate(bg) { adult = true; sp.edit().putBoolean("adult", true).apply() }
         else Main(theme, bg, ::setTheme)
     }
+}
+
+@Suppress("DEPRECATION")
+private fun fastScreen(a: android.app.Activity, on: Boolean) {
+    val display = a.windowManager.defaultDisplay
+    val now = display.mode
+    val best = display.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.maxByOrNull { it.refreshRate }
+    a.window.attributes = a.window.attributes.apply { preferredDisplayModeId = if (on) best?.modeId ?: 0 else 0 }
 }
 
 /** Gerbang umur: konten dari sumber-sumber ini 18+, jadi tidak ada yang dimuat sebelum disetujui. */
@@ -267,7 +278,8 @@ private fun typeOf(cat: String) = DoujinPages.TYPES.firstOrNull { it.first == ca
             Avatar(42) { go("profil") }
         }
         AnimatedContent(route to extra, Modifier.weight(1f), transitionSpec = {
-            (fadeIn(tween(220)) + slideInVertically(tween(220, easing = Ease)) { 24 }) togetherWith fadeOut(tween(90))
+            if (!S.anim()) EnterTransition.None togetherWith ExitTransition.None
+            else (fadeIn(tween(500)) + slideInVertically(tween(500, easing = Ease)) { 40 }) togetherWith fadeOut(tween(150))
         }, label = "view") { view ->
             val r = view.first
             Scroller { ls -> LazyColumn(Modifier.fillMaxSize(), ls, contentPadding = PaddingValues(16.dp, 14.dp), verticalArrangement = Arrangement.spacedBy(if (r == "baca" && !S.on("gap")) 0.dp else 14.dp)) {
@@ -416,7 +428,7 @@ private fun typeOf(cat: String) = DoujinPages.TYPES.firstOrNull { it.first == ca
 
 @Composable fun Head(a: String, em: String) = Row(Modifier.padding(top = 20.dp).reveal()) { T(a, 22, bold = true); T(em, 22, LocalPal.current.ac, true) }
 
-@Composable fun Cover(t: Title, rank: Int = 0) = Box(Modifier.fillMaxWidth().aspectRatio(3 / 4.2f).clip(RoundedCornerShape(16.dp)).then(if (t.cover == null) Modifier.art(t.h) else Modifier.background(hsl(t.h, .4f, .18f)))) {
+@Composable fun Cover(t: Title, rank: Int = 0) = Box(Modifier.fillMaxWidth().aspectRatio(3 / 4.2f).clip(RoundedCornerShape(16.dp)).then(if (t.cover == null || S.perf() > 0) Modifier.art(t.h) else Modifier.background(hsl(t.h, .4f, .18f)))) {
     if (t.cover != null) Img(t.cover, Doujin.refererOfId(t.id), Modifier.fillMaxSize())
     else {
         T(t.name.take(1), 100, Color.White.copy(.2f), true, m = Modifier.align(Alignment.TopEnd).rotate(8f))
@@ -445,7 +457,8 @@ fun LazyListScope.grid(l: List<Title>, cols: Int, open: (Title) -> Unit) = items
 
 @Composable fun Hero(feat: List<Title>, open: (Title) -> Unit, read: (Title) -> Unit) {
     var n by remember(feat) { mutableIntStateOf(0) }
-    LaunchedEffect(n, feat) { delay(5200); n = (n + 1) % feat.size }
+    val lively = S.perf() > 0
+    LaunchedEffect(n, feat, lively) { if (lively) { delay(5200); n = (n + 1) % feat.size } }
     val float by rememberInfiniteTransition(label = "f").animateFloat(0f, -8f, infiniteRepeatable(tween(3500), RepeatMode.Reverse), label = "y")
     Box(Modifier.fillMaxWidth().height(350.dp).reveal().clip(RoundedCornerShape(28.dp))) {
         Crossfade(n, animationSpec = tween(800), label = "slide") { i ->
@@ -453,7 +466,7 @@ fun LazyListScope.grid(l: List<Title>, cols: Int, open: (Title) -> Unit) = items
             Box(Modifier.fillMaxSize().art(t.h, 11f)) {
                 Img(t.cover, Doujin.refererOfId(t.id), Modifier.fillMaxSize().alpha(.55f))
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.3f to Color.Transparent, 1f to Color.Black.copy(.82f))))
-                T(t.name.take(1), 210, Color.White.copy(.13f), true, m = Modifier.align(Alignment.TopEnd).offset { IntOffset(0, float.dp.roundToPx()) })
+                T(t.name.take(1), 210, Color.White.copy(.13f), true, m = Modifier.align(Alignment.TopEnd).offset { IntOffset(0, if (lively) float.dp.roundToPx() else 0) })
                 Column(Modifier.align(Alignment.BottomStart).padding(22.dp, 26.dp, 22.dp, 48.dp), Arrangement.spacedBy(9.dp)) {
                     T("${t.src} · UPDATE TERBARU", 12, Color.White, true, m = Modifier.reveal())
                     T(t.name, 30, Color.White, true, 3, Modifier.reveal(100))
