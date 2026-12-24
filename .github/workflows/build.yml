@@ -12,6 +12,6 @@ jobs:
       - run: |
           curl -fL -o head.ttf "https://github.com/google/fonts/raw/main/ofl/bricolagegrotesque/BricolageGrotesque%5Bopsz%2Cwdth%2Cwght%5D.ttf"
           curl -fL -o body.ttf "https://github.com/google/fonts/raw/main/ofl/plusjakartasans/PlusJakartaSans%5Bwght%5D.ttf"
-      - run: gradle assembleDebug
+      - run: gradle assembleRelease
       - uses: actions/upload-artifact@v4
-        with: { name: Doujinku-apk, path: build/outputs/apk/debug/*.apk }
+        with: { name: Doujinku-apk, path: build/outputs/apk/release/*.apk }
